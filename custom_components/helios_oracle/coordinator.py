@@ -1,8 +1,9 @@
-"""Data update coordinator for Helios Oracle."""
+"""Data update coordinator for Helios Oracle (forecast + self-learning)."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -10,30 +11,43 @@ from typing import Any
 import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from .const import (
     API_URL,
     API_VARIABLES,
+    CLIP_MARGIN,
     CONF_AC_LIMIT,
+    CONF_ACTUAL_SENSOR,
     CONF_API_KEY,
     CONF_FORECAST_DAYS,
+    CONF_HALF_LIFE,
+    CONF_LEARNING,
     CONF_MODEL,
     CONF_UPDATE_INTERVAL,
     CUSTOMER_API_URL,
     DEFAULT_OPTIONS,
     DOMAIN,
     LOGGER,
+    MIN_COVERAGE,
+    MIN_POWER_SHARE,
+    SAVE_DELAY,
     STALE_AFTER,
+    STORAGE_VERSION,
     SUBENTRY_PLANE,
 )
-from .forecast import ForecastResult, PlaneConfig, build_series, combine
+from .forecast import ForecastResult, Interval, PlaneConfig, apply_correction, build_series, combine, sun_position
+from .learning import SLOT, PlaneLearner, PowerIntegrator
 
 type HeliosOracleConfigEntry = ConfigEntry[HeliosOracleCoordinator]
+
+POWER_UNITS = {"W": 1.0, "kW": 1000.0, "MW": 1_000_000.0}
 
 
 class OpenMeteoError(Exception):
@@ -45,13 +59,29 @@ class HeliosOracleData:
     """Forecast for the whole site and every plane."""
 
     total: ForecastResult
-    planes: dict[str, ForecastResult]  # key = subentry_id
+    planes: dict[str, ForecastResult]  # corrected + clipped, key = subentry_id
+    raw: dict[str, ForecastResult]  # physical model only, unclipped
     fetched_at: datetime
     model: str
 
 
+def storage_key(entry_id: str) -> str:
+    return f"{DOMAIN}.{entry_id}"
+
+
+def state_to_watts(state: State | None) -> float | None:
+    """Power sensor state → W (supports W / kW / MW)."""
+    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+        return None
+    try:
+        value = float(state.state)
+    except ValueError:
+        return None
+    return max(value * POWER_UNITS.get(state.attributes.get("unit_of_measurement", "W"), 1.0), 0.0)
+
+
 class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
-    """Fetches Open-Meteo irradiance for every plane and runs the PV model."""
+    """Fetches Open-Meteo irradiance, runs the PV model and learns from actual production."""
 
     config_entry: HeliosOracleConfigEntry
 
@@ -65,6 +95,13 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
             update_interval=timedelta(minutes=int(self.options[CONF_UPDATE_INTERVAL])),
         )
         self._session = async_get_clientsession(hass)
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, storage_key(entry.entry_id))
+        self._stored: dict[str, Any] = {}
+        self.learners: dict[str, PlaneLearner] = {}
+        self._integrators: dict[str, PowerIntegrator] = {}
+        self._sensor_planes: dict[str, list[str]] = {}
+
+    # ------------------------------------------------------------------ setup
 
     @property
     def planes(self) -> dict[str, PlaneConfig]:
@@ -75,12 +112,52 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
             if subentry.subentry_type == SUBENTRY_PLANE
         }
 
+    @property
+    def learning_enabled(self) -> bool:
+        return bool(self.options[CONF_LEARNING])
+
+    def actual_sensor(self, subentry_id: str) -> str | None:
+        subentry = self.config_entry.subentries.get(subentry_id)
+        return subentry.data.get(CONF_ACTUAL_SENSOR) if subentry else None
+
+    async def async_setup_learning(self) -> None:
+        """Load the learned data and start following the actual power sensors."""
+        self._stored = (await self._store.async_load() or {}).get("planes", {})
+        half_life = float(self.options[CONF_HALF_LIFE])
+        for subentry_id, plane in self.planes.items():
+            sensor = self.actual_sensor(subentry_id)
+            if not sensor:
+                continue
+            self.learners[subentry_id] = PlaneLearner.from_dict(plane.kwp, half_life, self._stored.get(subentry_id))
+            self._integrators[subentry_id] = PowerIntegrator()
+            self._sensor_planes.setdefault(sensor, []).append(subentry_id)
+
+        if not self._sensor_planes:
+            return
+        now = dt_util.utcnow()
+        for entity_id, subentry_ids in self._sensor_planes.items():
+            watts = state_to_watts(self.hass.states.get(entity_id))
+            for subentry_id in subentry_ids:
+                self._integrators[subentry_id].update(now, watts)
+        self.config_entry.async_on_unload(
+            async_track_state_change_event(self.hass, list(self._sensor_planes), self._async_sensor_changed)
+        )
+
+    @callback
+    def _async_sensor_changed(self, event: Event[EventStateChangedData]) -> None:
+        watts = state_to_watts(event.data["new_state"])
+        now = dt_util.utcnow()
+        for subentry_id in self._sensor_planes.get(event.data["entity_id"], []):
+            self._integrators[subentry_id].update(now, watts)
+
+    # ------------------------------------------------------------- forecast
+
     async def _async_update_data(self) -> HeliosOracleData:
         planes = self.planes
         try:
             payloads = await asyncio.gather(*(self._fetch(plane) for plane in planes.values()))
-            results = {
-                subentry_id: build_series(plane, payload)
+            raw = {
+                subentry_id: build_series(plane, payload, clip=False)
                 for (subentry_id, plane), payload in zip(planes.items(), payloads, strict=True)
             }
         except (aiohttp.ClientError, TimeoutError, OpenMeteoError, ValueError) as err:
@@ -89,9 +166,11 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
                 return self.data
             raise UpdateFailed(f"Error fetching Open-Meteo data: {err}") from err
 
+        total, corrected = self._apply_learning(raw)
         return HeliosOracleData(
-            total=combine(results.values(), float(self.options[CONF_AC_LIMIT])),
-            planes=results,
+            total=total,
+            planes=corrected,
+            raw=raw,
             fetched_at=dt_util.utcnow(),
             model=self.options[CONF_MODEL],
         )
@@ -125,8 +204,112 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
                 raise OpenMeteoError(data.get("reason") or f"HTTP {resp.status}")
             return data
 
+    # ------------------------------------------------------------- learning
+
+    def sun(self, when: datetime) -> tuple[float, float]:
+        return sun_position(when, self.config_entry.data[CONF_LATITUDE], self.config_entry.data[CONF_LONGITUDE])
+
+    def factor_now(self, subentry_id: str) -> float | None:
+        """Learned correction for the current sun position (None at night / without learner)."""
+        learner = self.learners.get(subentry_id)
+        if learner is None:
+            return None
+        now = dt_util.utcnow()
+        azimuth, elevation = self.sun(now)
+        if elevation <= 0:
+            return None
+        return learner.factor(azimuth, elevation, now)
+
+    def _factor_fn(self, learner: PlaneLearner, now: datetime) -> Callable[[Interval], float]:
+        def factor(item: Interval) -> float:
+            azimuth, elevation = self.sun(item.start + (item.end - item.start) / 2)
+            return learner.factor(azimuth, elevation, now)
+
+        return factor
+
+    def _apply_learning(self, raw: dict[str, ForecastResult]) -> tuple[ForecastResult, dict[str, ForecastResult]]:
+        planes = self.planes
+        now = dt_util.utcnow()
+        corrected: dict[str, ForecastResult] = {}
+        for subentry_id, series in raw.items():
+            learner = self.learners.get(subentry_id) if self.learning_enabled else None
+            factor_fn = self._factor_fn(learner, now) if learner is not None and learner.samples else None
+            corrected[subentry_id] = apply_correction(planes[subentry_id], series, factor_fn)
+        return combine(corrected.values(), float(self.options[CONF_AC_LIMIT])), corrected
+
+    def _learn_slot(self, subentry_id: str, slot_start: datetime, actual_wh: float, covered: float) -> bool:
+        """Compare one finished 15-min slot with the forecast. Returns True if anything changed."""
+        data = self.data
+        learner = self.learners.get(subentry_id)
+        plane = self.planes.get(subentry_id)
+        if data is None or learner is None or plane is None or covered < MIN_COVERAGE * SLOT.total_seconds():
+            return False
+        raw, forecast = data.raw.get(subentry_id), data.planes.get(subentry_id)
+        slot_end = slot_start + SLOT
+        if raw is None or forecast is None or not raw.intervals:
+            return False
+        if slot_start < raw.intervals[0].start or slot_end > raw.intervals[-1].end:
+            return False
+
+        actual_wh *= SLOT.total_seconds() / covered  # extrapolate small gaps
+        raw_wh = raw.energy_between(slot_start, slot_end)
+        forecast_wh = forecast.energy_between(slot_start, slot_end)
+        learner.add_daily(dt_util.as_local(slot_start).date().isoformat(), raw_wh, forecast_wh, actual_wh)
+        if not self.learning_enabled:
+            return True
+
+        slots_per_hour = 3600.0 / SLOT.total_seconds()
+        raw_w, actual_w = raw_wh * slots_per_hour, actual_wh * slots_per_hour
+        if raw_w < MIN_POWER_SHARE * plane.kwp * 1000.0:
+            return True
+        # Clipped slots say nothing about the plane – clipping is modelled anyway.
+        if plane.inverter_kw > 0 and max(raw_w, actual_w) >= CLIP_MARGIN * plane.inverter_kw * 1000.0:
+            return True
+        ac_limit = float(self.options[CONF_AC_LIMIT])
+        if ac_limit > 0:
+            site_raw_w = sum(series.energy_between(slot_start, slot_end) for series in data.raw.values()) * slots_per_hour
+            if site_raw_w >= CLIP_MARGIN * ac_limit * 1000.0:
+                return True
+
+        azimuth, elevation = self.sun(slot_start + SLOT / 2)
+        learner.add_sample(azimuth, elevation, raw_wh, actual_wh, dt_util.utcnow())
+        return True
+
     @callback
     def async_tick(self, _now: datetime) -> None:
-        """Push fresh time-dependent values to entities between API polls."""
+        """Every minute: close finished slots, learn, refresh time-dependent sensor values."""
+        now = dt_util.utcnow()
+        changed = False
+        for subentry_id, integrator in self._integrators.items():
+            integrator.advance(now)
+            for slot_start, energy, covered in integrator.pop_finished():
+                changed |= self._learn_slot(subentry_id, slot_start, energy, covered)
+
+        if self.data is None:
+            return
+        if changed:
+            self.data.total, self.data.planes = self._apply_learning(self.data.raw)
+            self._store.async_delay_save(self._data_to_save, SAVE_DELAY)
+        self.async_update_listeners()
+
+    def async_reset_learning(self, subentry_id: str) -> None:
+        """Forget everything learned for one plane."""
+        if (learner := self.learners.get(subentry_id)) is None:
+            return
+        learner.reset()
         if self.data is not None:
-            self.async_update_listeners()
+            self.data.total, self.data.planes = self._apply_learning(self.data.raw)
+        self._store.async_delay_save(self._data_to_save, 1)
+        self.async_update_listeners()
+
+    @callback
+    def _data_to_save(self) -> dict[str, Any]:
+        existing = set(self.config_entry.subentries)
+        planes = {k: v for k, v in self._stored.items() if k in existing and k not in self.learners}
+        planes.update({k: learner.to_dict() for k, learner in self.learners.items()})
+        return {"planes": planes}
+
+    async def async_save(self) -> None:
+        """Write learned data immediately (on unload / reload)."""
+        if self.learners:
+            await self._store.async_save(self._data_to_save())

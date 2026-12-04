@@ -13,16 +13,17 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfEnergy, UnitOfPower
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import ATTR_FORECAST, ATTRIBUTION, DOMAIN, SUBENTRY_PLANE
+from .const import ATTR_FORECAST, ATTRIBUTION, SUBENTRY_PLANE
 from .coordinator import HeliosOracleConfigEntry, HeliosOracleCoordinator
+from .entity import plane_device_info, site_device_info
 from .forecast import ForecastResult
 
 ONE_HOUR = timedelta(hours=1)
@@ -144,35 +145,24 @@ async def async_setup_entry(
 ) -> None:
     """Set up total and per-plane sensors."""
     coordinator = entry.runtime_data
-    total_device = DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=entry.title,
-        manufacturer="Helios Oracle",
-        model=f"Open-Meteo · {coordinator.options['model']}",
-        entry_type=DeviceEntryType.SERVICE,
-        configuration_url="https://open-meteo.com",
-    )
     async_add_entities(
-        HeliosOracleSensor(coordinator, description, None, total_device) for description in TOTAL_SENSORS
+        HeliosOracleSensor(coordinator, description, None, site_device_info(coordinator))
+        for description in TOTAL_SENSORS
     )
 
-    planes = coordinator.planes
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_PLANE:
             continue
-        plane = planes[subentry_id]
-        device = DeviceInfo(
-            identifiers={(DOMAIN, f"{entry.entry_id}_{subentry_id}")},
-            name=subentry.title,
-            manufacturer="Helios Oracle",
-            model=f"{plane.tilt:g}° · {plane.azimuth:g}° · {plane.kwp:g} kWp",
-            entry_type=DeviceEntryType.SERVICE,
-            via_device=(DOMAIN, entry.entry_id),
-        )
-        async_add_entities(
-            (HeliosOracleSensor(coordinator, description, subentry_id, device) for description in PLANE_SENSORS),
-            config_subentry_id=subentry_id,
-        )
+        device = plane_device_info(coordinator, subentry_id)
+        entities: list[SensorEntity] = [
+            HeliosOracleSensor(coordinator, description, subentry_id, device) for description in PLANE_SENSORS
+        ]
+        if subentry_id in coordinator.learners:
+            entities += [
+                HeliosOracleLearningSensor(coordinator, description, subentry_id, device)
+                for description in LEARNING_SENSORS
+            ]
+        async_add_entities(entities, config_subentry_id=subentry_id)
 
 
 class HeliosOracleSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorEntity):
@@ -225,3 +215,123 @@ class HeliosOracleSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorEntit
             ],
             "fetched_at": self.coordinator.data.fetched_at.isoformat(),
         }
+
+
+# ---------------------------------------------------------------- learning
+
+
+def _yesterday(coordinator: HeliosOracleCoordinator) -> str:
+    return (dt_util.as_local(dt_util.utcnow()).date() - timedelta(days=1)).isoformat()
+
+
+def _round(value: float | None, digits: int = 1) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def _factor_value(coordinator: HeliosOracleCoordinator, subentry_id: str) -> StateType:
+    factor = coordinator.factor_now(subentry_id)
+    return None if factor is None else round(factor * 100.0, 1)
+
+
+def _factor_attrs(coordinator: HeliosOracleCoordinator, subentry_id: str) -> dict[str, Any]:
+    learner = coordinator.learners[subentry_id]
+    azimuth, elevation = coordinator.sun(dt_util.utcnow())
+    return {
+        "sun_azimuth": round(azimuth, 1),
+        "sun_elevation": round(elevation, 1),
+        "learning_active": coordinator.learning_enabled,
+        "sky_map": learner.sky_map(dt_util.utcnow()),
+    }
+
+
+def _error_value(coordinator: HeliosOracleCoordinator, subentry_id: str) -> StateType:
+    return _round(coordinator.learners[subentry_id].daily_error(_yesterday(coordinator)))
+
+
+def _error_attrs(coordinator: HeliosOracleCoordinator, subentry_id: str) -> dict[str, Any]:
+    learner = coordinator.learners[subentry_id]
+    yesterday = _yesterday(coordinator)
+    return {
+        "error_without_learning": _round(learner.daily_error(yesterday, raw=True)),
+        "history": [
+            {
+                "date": day,
+                "forecast_kwh": round(values[1] / 1000.0, 2),
+                "forecast_without_learning_kwh": round(values[0] / 1000.0, 2),
+                "actual_kwh": round(values[2] / 1000.0, 2),
+            }
+            for day, values in sorted(learner.daily.items())[-14:]
+        ],
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class HeliosOracleLearningDescription(SensorEntityDescription):
+    """Description for a self-learning sensor."""
+
+    value_fn: Callable[[HeliosOracleCoordinator, str], StateType]
+    attrs_fn: Callable[[HeliosOracleCoordinator, str], dict[str, Any]] | None = None
+
+
+LEARNING_SENSORS: tuple[HeliosOracleLearningDescription, ...] = (
+    HeliosOracleLearningDescription(
+        key="learned_factor",
+        translation_key="learned_factor",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=_factor_value,
+        attrs_fn=_factor_attrs,
+    ),
+    HeliosOracleLearningDescription(
+        key="forecast_error_yesterday",
+        translation_key="forecast_error_yesterday",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=_error_value,
+        attrs_fn=_error_attrs,
+    ),
+    HeliosOracleLearningDescription(
+        key="learning_samples",
+        translation_key="learning_samples",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda coordinator, subentry_id: coordinator.learners[subentry_id].samples,
+    ),
+)
+
+
+class HeliosOracleLearningSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorEntity):
+    """Learned correction / forecast accuracy for one plane."""
+
+    entity_description: HeliosOracleLearningDescription
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"sky_map", "history"})
+
+    def __init__(
+        self,
+        coordinator: HeliosOracleCoordinator,
+        description: HeliosOracleLearningDescription,
+        subentry_id: str,
+        device_info: DeviceInfo,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._subentry_id = subentry_id
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{subentry_id}_{description.key}"
+        self._attr_device_info = device_info
+
+    @property
+    def available(self) -> bool:
+        # Learning works from the actual sensor, independent of the forecast API.
+        return self._subentry_id in self.coordinator.learners
+
+    @property
+    def native_value(self) -> StateType:
+        return self.entity_description.value_fn(self.coordinator, self._subentry_id)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None:
+            return None
+        return self.entity_description.attrs_fn(self.coordinator, self._subentry_id)

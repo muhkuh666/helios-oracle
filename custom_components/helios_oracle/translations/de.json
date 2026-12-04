@@ -20,7 +20,8 @@
           "inverter_kw": "Wechselrichter-Grenze",
           "losses": "Systemverluste",
           "temp_coeff": "Temperaturkoeffizient",
-          "correction": "Korrekturfaktor"
+          "correction": "Korrekturfaktor",
+          "actual_sensor": "Ist-Leistung (Sensor)"
         },
         "data_description": {
           "name": "z. B. „Dach Süd“, „Garage“, „Balkonkraftwerk“",
@@ -30,7 +31,8 @@
           "inverter_kw": "Maximale AC-Leistung dieser Fläche, 0 = keine Begrenzung",
           "losses": "Kabel, Wechselrichter, Verschmutzung, Mismatch – typisch 10–16 %",
           "temp_coeff": "Aus dem Moduldatenblatt (Pmax), typisch −0,30 bis −0,40 %/K",
-          "correction": "Manuelle Feinjustierung: 100 % = unverändert"
+          "correction": "Manuelle Feinjustierung: 100 % = unverändert",
+          "actual_sensor": "Optional: Leistungssensor genau dieser Fläche (z. B. PV1-Leistung des Wechselrichters). Damit lernt Helios Oracle Verschattung und Abweichungen selbst."
         }
       },
       "reconfigure": {
@@ -59,14 +61,18 @@
           "forecast_days": "Prognosetage",
           "update_interval": "Aktualisierungsintervall",
           "ac_limit_kw": "Gesamt-AC-Grenze",
-          "api_key": "Open-Meteo API-Key (optional)"
+          "api_key": "Open-Meteo API-Key (optional)",
+          "learning": "Selbstlernen",
+          "half_life_days": "Lern-Halbwertszeit"
         },
         "data_description": {
           "model": "Welches Open-Meteo-Modell die Strahlung liefert",
           "forecast_days": "Wie viele Tage abgerufen werden (1–16)",
           "update_interval": "Minuten zwischen API-Abrufen (ein Abruf pro Fläche)",
           "ac_limit_kw": "Begrenzt die Summe aller Flächen, 0 = keine Begrenzung",
-          "api_key": "Nur für einen kostenpflichtigen/kommerziellen Open-Meteo-Tarif"
+          "api_key": "Nur für einen kostenpflichtigen/kommerziellen Open-Meteo-Tarif",
+          "learning": "Prognose mit dem korrigieren, was aus Flächen mit Ist-Leistungssensor gelernt wurde",
+          "half_life_days": "Nach so vielen Tagen zählen alte Beobachtungen nur noch halb – kürzer passt sich schneller an Jahreszeiten an, länger ist ruhiger"
         }
       }
     }
@@ -89,7 +95,8 @@
             "inverter_kw": "Wechselrichter-Grenze",
             "losses": "Systemverluste",
             "temp_coeff": "Temperaturkoeffizient",
-            "correction": "Korrekturfaktor"
+            "correction": "Korrekturfaktor",
+            "actual_sensor": "Ist-Leistung (Sensor)"
           },
           "data_description": {
             "name": "z. B. „Dach Süd“, „Garage“, „Balkonkraftwerk“",
@@ -99,7 +106,8 @@
             "inverter_kw": "Maximale AC-Leistung dieser Fläche, 0 = keine Begrenzung",
             "losses": "Kabel, Wechselrichter, Verschmutzung, Mismatch – typisch 10–16 %",
             "temp_coeff": "Aus dem Moduldatenblatt (Pmax), typisch −0,30 bis −0,40 %/K",
-            "correction": "Manuelle Feinjustierung: 100 % = unverändert"
+            "correction": "Manuelle Feinjustierung: 100 % = unverändert",
+            "actual_sensor": "Optional: Leistungssensor genau dieser Fläche (z. B. PV1-Leistung des Wechselrichters). Damit lernt Helios Oracle Verschattung und Abweichungen selbst."
           }
         },
         "reconfigure": {
@@ -113,7 +121,8 @@
             "inverter_kw": "Wechselrichter-Grenze",
             "losses": "Systemverluste",
             "temp_coeff": "Temperaturkoeffizient",
-            "correction": "Korrekturfaktor"
+            "correction": "Korrekturfaktor",
+            "actual_sensor": "Ist-Leistung (Sensor)"
           },
           "data_description": {
             "name": "z. B. „Dach Süd“, „Garage“, „Balkonkraftwerk“",
@@ -123,7 +132,8 @@
             "inverter_kw": "Maximale AC-Leistung dieser Fläche, 0 = keine Begrenzung",
             "losses": "Kabel, Wechselrichter, Verschmutzung, Mismatch – typisch 10–16 %",
             "temp_coeff": "Aus dem Moduldatenblatt (Pmax), typisch −0,30 bis −0,40 %/K",
-            "correction": "Manuelle Feinjustierung: 100 % = unverändert"
+            "correction": "Manuelle Feinjustierung: 100 % = unverändert",
+            "actual_sensor": "Optional: Leistungssensor genau dieser Fläche (z. B. PV1-Leistung des Wechselrichters). Damit lernt Helios Oracle Verschattung und Abweichungen selbst."
           }
         }
       },
@@ -189,6 +199,20 @@
       },
       "peak_time_tomorrow": {
         "name": "Spitzenzeit morgen"
+      },
+      "learned_factor": {
+        "name": "Gelernte Korrektur jetzt"
+      },
+      "forecast_error_yesterday": {
+        "name": "Prognoseabweichung gestern"
+      },
+      "learning_samples": {
+        "name": "Lern-Stichproben"
+      }
+    },
+    "button": {
+      "reset_learning": {
+        "name": "Lernen zurücksetzen"
       }
     }
   }

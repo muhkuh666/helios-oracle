@@ -20,7 +20,8 @@
           "inverter_kw": "Inverter limit",
           "losses": "System losses",
           "temp_coeff": "Temperature coefficient",
-          "correction": "Correction factor"
+          "correction": "Correction factor",
+          "actual_sensor": "Actual power (sensor)"
         },
         "data_description": {
           "name": "e.g. \"Roof south\", \"Garage\", \"Balcony\"",
@@ -30,7 +31,8 @@
           "inverter_kw": "Maximum AC power of this plane, 0 = no limit",
           "losses": "Cabling, inverter, soiling, mismatch – typically 10–16 %",
           "temp_coeff": "From the module datasheet (Pmax), typically −0.30 to −0.40 %/K",
-          "correction": "Manual fine tuning: 100 % = unchanged"
+          "correction": "Manual fine tuning: 100 % = unchanged",
+          "actual_sensor": "Optional: power sensor of exactly this plane (e.g. PV1 power of the inverter). Lets Helios Oracle learn shading and deviations by itself."
         }
       },
       "reconfigure": {
@@ -59,14 +61,18 @@
           "forecast_days": "Forecast days",
           "update_interval": "Update interval",
           "ac_limit_kw": "Total AC limit",
-          "api_key": "Open-Meteo API key (optional)"
+          "api_key": "Open-Meteo API key (optional)",
+          "learning": "Self-learning",
+          "half_life_days": "Learning half-life"
         },
         "data_description": {
           "model": "Which Open-Meteo model supplies the irradiance",
           "forecast_days": "How many days to fetch (1–16)",
           "update_interval": "Minutes between API requests (one request per plane)",
           "ac_limit_kw": "Clips the summed power of all planes, 0 = no limit",
-          "api_key": "Only for a paid/commercial Open-Meteo plan"
+          "api_key": "Only for a paid/commercial Open-Meteo plan",
+          "learning": "Correct the forecast with what was learned from planes that have an actual power sensor",
+          "half_life_days": "After this many days, old observations count only half – shorter adapts faster to seasons, longer is steadier"
         }
       }
     }
@@ -89,7 +95,8 @@
             "inverter_kw": "Inverter limit",
             "losses": "System losses",
             "temp_coeff": "Temperature coefficient",
-            "correction": "Correction factor"
+            "correction": "Correction factor",
+            "actual_sensor": "Actual power (sensor)"
           },
           "data_description": {
             "name": "e.g. \"Roof south\", \"Garage\", \"Balcony\"",
@@ -99,7 +106,8 @@
             "inverter_kw": "Maximum AC power of this plane, 0 = no limit",
             "losses": "Cabling, inverter, soiling, mismatch – typically 10–16 %",
             "temp_coeff": "From the module datasheet (Pmax), typically −0.30 to −0.40 %/K",
-            "correction": "Manual fine tuning: 100 % = unchanged"
+            "correction": "Manual fine tuning: 100 % = unchanged",
+            "actual_sensor": "Optional: power sensor of exactly this plane (e.g. PV1 power of the inverter). Lets Helios Oracle learn shading and deviations by itself."
           }
         },
         "reconfigure": {
@@ -113,7 +121,8 @@
             "inverter_kw": "Inverter limit",
             "losses": "System losses",
             "temp_coeff": "Temperature coefficient",
-            "correction": "Correction factor"
+            "correction": "Correction factor",
+            "actual_sensor": "Actual power (sensor)"
           },
           "data_description": {
             "name": "e.g. \"Roof south\", \"Garage\", \"Balcony\"",
@@ -123,7 +132,8 @@
             "inverter_kw": "Maximum AC power of this plane, 0 = no limit",
             "losses": "Cabling, inverter, soiling, mismatch – typically 10–16 %",
             "temp_coeff": "From the module datasheet (Pmax), typically −0.30 to −0.40 %/K",
-            "correction": "Manual fine tuning: 100 % = unchanged"
+            "correction": "Manual fine tuning: 100 % = unchanged",
+            "actual_sensor": "Optional: power sensor of exactly this plane (e.g. PV1 power of the inverter). Lets Helios Oracle learn shading and deviations by itself."
           }
         }
       },
@@ -189,6 +199,20 @@
       },
       "peak_time_tomorrow": {
         "name": "Peak time tomorrow"
+      },
+      "learned_factor": {
+        "name": "Learned correction now"
+      },
+      "forecast_error_yesterday": {
+        "name": "Forecast error yesterday"
+      },
+      "learning_samples": {
+        "name": "Learning samples"
+      }
+    },
+    "button": {
+      "reset_learning": {
+        "name": "Reset learning"
       }
     }
   }

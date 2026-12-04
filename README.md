@@ -19,6 +19,7 @@
 - **Energy dashboard** support (solar forecast)
 - Sensors for the whole site *and* per plane; full forecast series as attribute (`forecast`) for cards
 - Keeps the last forecast for up to 6 h if Open-Meteo is unreachable
+- 🧠 **Self-learning** – link the actual power sensor of a plane and Helios Oracle learns shading, soiling and model bias by sun position (see below)
 
 ### Installation
 1. HACS → ⋮ → *Custom repositories* → `https://github.com/muhkuh666/helios-oracle`, category **Integration**
@@ -32,7 +33,7 @@
 | First plane | Tilt, azimuth, kWp, … |
 | More planes | Integration page → **Add PV plane** |
 | Edit plane | ⋮ next to the plane → *Reconfigure* |
-| Options | Weather model, forecast days, update interval, total AC limit, optional API key |
+| Options | Weather model, forecast days, update interval, total AC limit, self-learning + half-life, optional API key |
 
 **Azimuth uses compass bearing:** 0° = N, 90° = E, 180° = S, 270° = W.
 
@@ -42,6 +43,18 @@ Per plane: power now, energy today / remaining today / tomorrow, peak time today
 
 ### Energy dashboard
 *Settings → Dashboards → Energy → Solar panels → your production sensor → Forecast production → Helios Oracle.*
+
+### 🧠 Self-learning
+Give a plane an **actual power sensor** (W or kW, e.g. the PV1/PV2 string power of your inverter) – in the plane settings.
+
+Every 15 minutes the measured energy is compared with the raw forecast and stored in a **sky map** (sun azimuth × elevation, 10° × 5° bins). Weather errors are random and average out; what stays is systematic – the tree that shades the morning sun, the chimney at 4 pm in winter, soiling or a too optimistic kWp value. Future intervals are multiplied by the learned factor of their sun position, then inverter limits are applied.
+
+- Starts neutral (factor 1.0) and only moves with enough evidence
+- Old observations fade with a configurable **half-life** (default 30 days) → follows the seasons
+- Clipped slots, dawn/dusk and sensor gaps are ignored
+- Learned data survives restarts; **Reset learning** button per plane
+- New sensors per plane: *Learned correction now* (attribute `sky_map` for cards), *Forecast error yesterday* (with/without learning, 14-day `history`), *Learning samples*
+- ⚠️ Zero-export / battery-full curtailment lowers the actual power without the plane being shaded – if your system curtails often, use a longer half-life or disable learning for that plane
 
 ---
 
@@ -56,6 +69,7 @@ Per plane: power now, energy today / remaining today / tomorrow, peak time today
 - Unterstützung für das **Energie-Dashboard**
 - Sensoren für die Gesamtanlage *und* jede Fläche; komplette Prognosekurve als Attribut (`forecast`) für Karten
 - Behält die letzte Prognose bis zu 6 h, falls Open-Meteo nicht erreichbar ist
+- 🧠 **Selbstlernend** – verknüpfe den Ist-Leistungssensor einer Fläche, und Helios Oracle lernt Verschattung, Verschmutzung und Modellabweichungen nach Sonnenstand (siehe unten)
 
 ### Installation
 1. HACS → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/muhkuh666/helios-oracle`, Kategorie **Integration**
@@ -69,7 +83,7 @@ Per plane: power now, energy today / remaining today / tomorrow, peak time today
 | Erste Fläche | Neigung, Azimut, kWp … |
 | Weitere Flächen | Integrationsseite → **PV-Fläche hinzufügen** |
 | Fläche ändern | ⋮ neben der Fläche → *Neu konfigurieren* |
-| Optionen | Wettermodell, Prognosetage, Intervall, Gesamt-AC-Grenze, optionaler API-Key |
+| Optionen | Wettermodell, Prognosetage, Intervall, Gesamt-AC-Grenze, Selbstlernen + Halbwertszeit, optionaler API-Key |
 
 **Azimut als Kompassrichtung:** 0° = Nord, 90° = Ost, 180° = Süd, 270° = West.
 
@@ -79,6 +93,18 @@ Pro Fläche: Leistung jetzt, Energie heute / heute verbleibend / morgen, Spitzen
 
 ### Energie-Dashboard
 *Einstellungen → Dashboards → Energie → Solarmodule → dein Erzeugungssensor → Prognostizierte Produktion → Helios Oracle.*
+
+### 🧠 Selbstlernen
+Gib einer Fläche in ihren Einstellungen einen **Ist-Leistungssensor** (W oder kW, z. B. die PV1/PV2-Strangleistung deines Wechselrichters).
+
+Alle 15 Minuten wird die gemessene Energie mit der Rohprognose verglichen und in einer **Himmelskarte** (Sonnenazimut × Sonnenhöhe, Felder 10° × 5°) gespeichert. Wetterfehler sind zufällig und mitteln sich heraus; übrig bleibt das Systematische – der Baum, der die Morgensonne verschattet, der Schornstein um 16 Uhr im Winter, Verschmutzung oder ein zu optimistischer kWp-Wert. Künftige Intervalle werden mit dem gelernten Faktor ihres Sonnenstands multipliziert, danach greifen die Wechselrichter-Grenzen.
+
+- Startet neutral (Faktor 1,0) und bewegt sich erst bei genug Daten
+- Alte Beobachtungen verblassen mit einstellbarer **Halbwertszeit** (Standard 30 Tage) → folgt den Jahreszeiten
+- Abgeregelte Zeiten, Dämmerung und Sensorlücken werden ignoriert
+- Gelerntes übersteht Neustarts; Button **Lernen zurücksetzen** pro Fläche
+- Neue Sensoren pro Fläche: *Gelernte Korrektur jetzt* (Attribut `sky_map` für Karten), *Prognoseabweichung gestern* (mit/ohne Lernen, 14-Tage-`history`), *Lern-Stichproben*
+- ⚠️ Nulleinspeisung/Abregelung bei voller Batterie senkt die Ist-Leistung, ohne dass die Fläche verschattet ist – wenn deine Anlage oft abregelt, längere Halbwertszeit wählen oder Lernen für die Fläche weglassen
 
 ---
 
@@ -90,7 +116,7 @@ forecast:
 ```
 
 ## Roadmap
-- [ ] Self-learning correction from actual production (shading, soiling) / Selbstlernende Korrektur aus Ist-Werten
+- [x] Self-learning correction from actual production / Selbstlernende Korrektur aus Ist-Werten (0.2.0)
 - [ ] Model ensemble / Modell-Ensemble
 - [ ] Matching dashboard card / Passende Dashboard-Karte
 

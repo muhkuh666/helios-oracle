@@ -28,6 +28,7 @@ CONF_INVERTER_KW: Final = "inverter_kw"
 CONF_LOSSES: Final = "losses"
 CONF_TEMP_COEFF: Final = "temp_coeff"
 CONF_CORRECTION: Final = "correction"
+CONF_ACTUAL_SENSOR: Final = "actual_sensor"
 
 PLANE_DEFAULTS: Final = {
     CONF_TILT: 30.0,
@@ -45,6 +46,8 @@ CONF_FORECAST_DAYS: Final = "forecast_days"
 CONF_UPDATE_INTERVAL: Final = "update_interval"
 CONF_AC_LIMIT: Final = "ac_limit_kw"
 CONF_API_KEY: Final = "api_key"
+CONF_LEARNING: Final = "learning"
+CONF_HALF_LIFE: Final = "half_life_days"
 
 MODELS: Final = [
     "best_match",
@@ -65,7 +68,17 @@ DEFAULT_OPTIONS: Final = {
     CONF_FORECAST_DAYS: 3,
     CONF_UPDATE_INTERVAL: 30,
     CONF_AC_LIMIT: 0.0,
+    CONF_LEARNING: True,
+    CONF_HALF_LIFE: 30,
 }
+
+STORAGE_VERSION: Final = 1
+SAVE_DELAY: Final = 300  # seconds
+# A 15-min slot is only learned from if the actual sensor reported for this share of it.
+MIN_COVERAGE: Final = 0.8
+# Ignore slots below this share of kWp (dawn/dusk noise) and near inverter clipping.
+MIN_POWER_SHARE: Final = 0.02
+CLIP_MARGIN: Final = 0.97
 
 # Keep serving the last good forecast this long if Open-Meteo is unreachable.
 STALE_AFTER: Final = timedelta(hours=6)

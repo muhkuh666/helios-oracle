@@ -22,7 +22,11 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_NAME
 from homeassistant.core import callback
+from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.helpers.selector import (
+    BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     LocationSelector,
     LocationSelectorConfig,
     NumberSelector,
@@ -38,12 +42,15 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_AC_LIMIT,
+    CONF_ACTUAL_SENSOR,
     CONF_API_KEY,
     CONF_AZIMUTH,
     CONF_CORRECTION,
     CONF_FORECAST_DAYS,
+    CONF_HALF_LIFE,
     CONF_INVERTER_KW,
     CONF_KWP,
+    CONF_LEARNING,
     CONF_LOCATION,
     CONF_LOSSES,
     CONF_MODEL,
@@ -82,6 +89,9 @@ PLANE_SCHEMA = vol.Schema(
         vol.Required(CONF_LOSSES, default=PLANE_DEFAULTS[CONF_LOSSES]): _number(0, 50, 0.5, "%"),
         vol.Required(CONF_TEMP_COEFF, default=PLANE_DEFAULTS[CONF_TEMP_COEFF]): _number(-1, 0, 0.01, "%/K"),
         vol.Required(CONF_CORRECTION, default=PLANE_DEFAULTS[CONF_CORRECTION]): _number(10, 200, 1, "%"),
+        vol.Optional(CONF_ACTUAL_SENSOR): EntitySelector(
+            EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.POWER)
+        ),
     }
 )
 
@@ -93,6 +103,8 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Required(CONF_FORECAST_DAYS): _number(1, 16, 1, "d"),
         vol.Required(CONF_UPDATE_INTERVAL): _number(15, 180, 5, "min"),
         vol.Required(CONF_AC_LIMIT): _number(0, 1000, 0.01, "kW"),
+        vol.Required(CONF_LEARNING): BooleanSelector(),
+        vol.Required(CONF_HALF_LIFE): _number(7, 180, 1, "d"),
         vol.Optional(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
     }
 )
@@ -106,6 +118,8 @@ def _clean_plane(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[st
     data: dict[str, Any] = {CONF_NAME: name}
     for key in PLANE_NUMBER_FIELDS:
         data[key] = float(user_input[key])
+    if sensor := user_input.get(CONF_ACTUAL_SENSOR):
+        data[CONF_ACTUAL_SENSOR] = sensor
     return data, errors
 
 
@@ -115,6 +129,8 @@ def _clean_options(user_input: Mapping[str, Any]) -> dict[str, Any]:
         CONF_FORECAST_DAYS: int(user_input[CONF_FORECAST_DAYS]),
         CONF_UPDATE_INTERVAL: int(user_input[CONF_UPDATE_INTERVAL]),
         CONF_AC_LIMIT: float(user_input[CONF_AC_LIMIT]),
+        CONF_LEARNING: bool(user_input[CONF_LEARNING]),
+        CONF_HALF_LIFE: int(user_input[CONF_HALF_LIFE]),
     }
     if api_key := str(user_input.get(CONF_API_KEY) or "").strip():
         options[CONF_API_KEY] = api_key

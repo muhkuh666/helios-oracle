@@ -25,6 +25,16 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HeliosO
         },
         "planes": {sub.title: dict(sub.data) for sub in entry.subentries.values()},
         "last_update_success": coordinator.last_update_success,
+        "learning": {
+            entry.subentries[sid].title: {
+                "samples": learner.samples,
+                "bins": len(learner.bins),
+                "factor_now": coordinator.factor_now(sid),
+                "days": len(learner.daily),
+            }
+            for sid, learner in coordinator.learners.items()
+            if sid in entry.subentries
+        },
         "forecast": None
         if data is None
         else {

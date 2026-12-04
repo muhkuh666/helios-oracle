@@ -7,9 +7,10 @@ and later reused by the self-learning correction.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from math import asin, atan2, cos, degrees, radians, sin, tan
 from typing import Any
 
 STC_IRRADIANCE = 1000.0  # W/m²
@@ -67,6 +68,7 @@ def plane_power(
     gti: float | None,
     t_air: float | None,
     wind: float | None,
+    clip: bool = True,
 ) -> float:
     """AC power in W for one plane from tilted irradiance, air temperature and wind."""
     if gti is None or gti <= 0 or plane.kwp <= 0:
@@ -85,9 +87,51 @@ def plane_power(
         * plane.correction
         / 100.0
     )
-    if plane.inverter_kw > 0:
-        watts = min(watts, plane.inverter_kw * 1000.0)
+    if clip:
+        watts = clip_power(plane, watts)
     return max(watts, 0.0)
+
+
+def clip_power(plane: PlaneConfig, watts: float) -> float:
+    """Apply the plane's inverter limit."""
+    if plane.inverter_kw > 0:
+        return min(watts, plane.inverter_kw * 1000.0)
+    return watts
+
+
+def sun_position(when: datetime, latitude: float, longitude: float) -> tuple[float, float]:
+    """Approximate sun position (±0.5°): (compass azimuth 0 = N / 90 = E, elevation in degrees)."""
+    n = when.timestamp() / 86400.0 + 2440587.5 - 2451545.0  # days since J2000
+    mean_lon = (280.460 + 0.9856474 * n) % 360.0
+    anomaly = radians((357.528 + 0.9856003 * n) % 360.0)
+    ecl_lon = radians(mean_lon + 1.915 * sin(anomaly) + 0.020 * sin(2 * anomaly))
+    obliquity = radians(23.439 - 0.0000004 * n)
+    right_asc = atan2(cos(obliquity) * sin(ecl_lon), cos(ecl_lon))
+    declination = asin(sin(obliquity) * sin(ecl_lon))
+    gmst_hours = (18.697374558 + 24.06570982441908 * n) % 24.0
+    hour_angle = radians(gmst_hours * 15.0 + longitude) - right_asc
+    lat = radians(latitude)
+    elevation = asin(sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(hour_angle))
+    azimuth = atan2(-sin(hour_angle), cos(lat) * tan(declination) - sin(lat) * cos(hour_angle))
+    return degrees(azimuth) % 360.0, degrees(elevation)
+
+
+def apply_correction(
+    plane: PlaneConfig,
+    raw: ForecastResult,
+    factor_fn: Callable[[Interval], float] | None = None,
+) -> ForecastResult:
+    """Corrected, clipped series from an unclipped raw series."""
+    return ForecastResult(
+        [
+            Interval(
+                item.start,
+                item.end,
+                max(clip_power(plane, item.watts * (factor_fn(item) if factor_fn and item.watts > 0 else 1.0)), 0.0),
+            )
+            for item in raw.intervals
+        ]
+    )
 
 
 def _rows_from_block(
@@ -125,10 +169,16 @@ def parse_open_meteo(payload: Mapping[str, Any]) -> list[tuple[datetime, datetim
     raise ValueError("Open-Meteo response contains no global_tilted_irradiance data")
 
 
-def build_series(plane: PlaneConfig, payload: Mapping[str, Any]) -> ForecastResult:
-    """Turn one Open-Meteo response into a power series for a plane."""
+def build_series(plane: PlaneConfig, payload: Mapping[str, Any], clip: bool = True) -> ForecastResult:
+    """Turn one Open-Meteo response into a power series for a plane.
+
+    ``clip=False`` gives the raw series the self-learning correction works on.
+    """
     return ForecastResult(
-        [Interval(start, end, plane_power(plane, gti, temp, wind)) for start, end, gti, temp, wind in parse_open_meteo(payload)]
+        [
+            Interval(start, end, plane_power(plane, gti, temp, wind, clip=clip))
+            for start, end, gti, temp, wind in parse_open_meteo(payload)
+        ]
     )
 
 
