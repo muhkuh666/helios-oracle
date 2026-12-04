@@ -121,6 +121,19 @@ class PlaneLearner:
             )
         return result
 
+    def cells(self, now: datetime) -> list[tuple[float, float, float, float]]:
+        """Per bin: (azimuth start, elevation start, factor, confidence 0..1) for drawing the sky map."""
+        result = []
+        prior = self.prior_wh
+        for key, item in self.bins.items():
+            a, p = self._decay(item, now.timestamp())
+            if p <= 0:
+                continue
+            az_idx, el_idx = (int(x) for x in key.split("_"))
+            factor = min(max((a + prior) / (p + prior), FACTOR_MIN), FACTOR_MAX)
+            result.append((az_idx * AZ_STEP, el_idx * EL_STEP, factor, p / (p + prior)))
+        return result
+
     # ---- accuracy history ----------------------------------------------
 
     def add_daily(self, day: str, raw_wh: float, forecast_wh: float, actual_wh: float) -> None:

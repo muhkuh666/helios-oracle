@@ -12,7 +12,7 @@ from .const import STORAGE_VERSION, TICK_INTERVAL
 from .coordinator import HeliosOracleConfigEntry, HeliosOracleCoordinator, storage_key
 from .entity import site_device_info
 
-PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.IMAGE, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HeliosOracleConfigEntry) -> bool:

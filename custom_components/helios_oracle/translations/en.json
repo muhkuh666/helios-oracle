@@ -214,6 +214,11 @@
       "reset_learning": {
         "name": "Reset learning"
       }
+    },
+    "image": {
+      "sky_map": {
+        "name": "Sky map"
+      }
     }
   }
 }

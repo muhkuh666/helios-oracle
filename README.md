@@ -61,6 +61,9 @@ Every 15 minutes the measured energy is compared with the raw forecast and store
 - Clipped slots, dawn/dusk and sensor gaps are ignored
 - Learned data survives restarts; **Reset learning** button per plane
 - New sensors per plane: *Learned correction now* (attribute `sky_map` for cards), *Forecast error yesterday* (with/without learning, 14-day `history`), *Learning samples*
+- 🗺️ **Sky map image per plane** (`image.<plane>_sky_map`): learned factors drawn over the sky – red = less than forecast (shading), blue = more; with today's sun path, summer/winter paths, the current sun and your plane's orientation. Open it from the entity or put it on a dashboard with a *Picture entity* card.
+
+<p align="center"><img src="docs/skymap-example.png" width="360" alt="Sky map example"></p>
 - ⚠️ Zero-export / battery-full curtailment lowers the actual power without the plane being shaded – if your system curtails often, use a longer half-life or disable learning for that plane
 
 ---
@@ -111,6 +114,7 @@ Alle 15 Minuten wird die gemessene Energie mit der Rohprognose verglichen und in
 - Abgeregelte Zeiten, Dämmerung und Sensorlücken werden ignoriert
 - Gelerntes übersteht Neustarts; Button **Lernen zurücksetzen** pro Fläche
 - Neue Sensoren pro Fläche: *Gelernte Korrektur jetzt* (Attribut `sky_map` für Karten), *Prognoseabweichung gestern* (mit/ohne Lernen, 14-Tage-`history`), *Lern-Stichproben*
+- 🗺️ **Himmelskarte als Bild pro Fläche** (`image.<fläche>_himmelskarte`): die gelernten Faktoren über den Himmel gezeichnet – rot = weniger als Prognose (Verschattung), blau = mehr; dazu die heutige Sonnenbahn, Sommer-/Winterbahn, die Sonne jetzt und die Ausrichtung der Fläche. Öffnen über die Entität oder mit einer *Bild-Entität*-Karte ins Dashboard legen.
 - ⚠️ Nulleinspeisung/Abregelung bei voller Batterie senkt die Ist-Leistung, ohne dass die Fläche verschattet ist – wenn deine Anlage oft abregelt, längere Halbwertszeit wählen oder Lernen für die Fläche weglassen
 
 ---
