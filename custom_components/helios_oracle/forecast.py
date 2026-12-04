@@ -1,0 +1,210 @@
+"""PV model and time-series helpers for Helios Oracle.
+
+Pure Python on purpose (no Home Assistant imports) so it can be unit-tested
+and later reused by the self-learning correction.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+STC_IRRADIANCE = 1000.0  # W/m²
+STC_TEMPERATURE = 25.0  # °C
+# Faiman cell-temperature model (typical open-rack values)
+FAIMAN_U0 = 25.0  # W/(m²·K)
+FAIMAN_U1 = 6.84  # W·s/(m³·K)
+
+
+@dataclass(frozen=True, slots=True)
+class PlaneConfig:
+    """One PV plane (module field with a single orientation)."""
+
+    name: str
+    tilt: float  # 0 = flat, 90 = vertical
+    azimuth: float  # compass: 0 = N, 90 = E, 180 = S, 270 = W
+    kwp: float
+    inverter_kw: float = 0.0  # 0 = no clipping
+    losses: float = 14.0  # system losses in %
+    temp_coeff: float = -0.35  # power temperature coefficient in %/K
+    correction: float = 100.0  # manual correction factor in %
+
+    @property
+    def open_meteo_azimuth(self) -> float:
+        """Convert compass azimuth to Open-Meteo convention (0 = S, -90 = E, 90 = W)."""
+        value = (self.azimuth - 180.0) % 360.0
+        return value - 360.0 if value > 180.0 else value
+
+    @classmethod
+    def from_mapping(cls, name: str, data: Mapping[str, Any]) -> PlaneConfig:
+        """Build from config-subentry data."""
+        return cls(
+            name=name,
+            tilt=float(data["tilt"]),
+            azimuth=float(data["azimuth"]),
+            kwp=float(data["kwp"]),
+            inverter_kw=float(data.get("inverter_kw", 0.0)),
+            losses=float(data.get("losses", 14.0)),
+            temp_coeff=float(data.get("temp_coeff", -0.35)),
+            correction=float(data.get("correction", 100.0)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Interval:
+    """Mean power over [start, end)."""
+
+    start: datetime
+    end: datetime
+    watts: float
+
+
+def plane_power(
+    plane: PlaneConfig,
+    gti: float | None,
+    t_air: float | None,
+    wind: float | None,
+) -> float:
+    """AC power in W for one plane from tilted irradiance, air temperature and wind."""
+    if gti is None or gti <= 0 or plane.kwp <= 0:
+        return 0.0
+    t_air = 15.0 if t_air is None else t_air
+    wind = 1.0 if wind is None else max(wind, 0.0)
+    t_cell = t_air + gti / (FAIMAN_U0 + FAIMAN_U1 * wind)
+    temp_factor = 1.0 + plane.temp_coeff / 100.0 * (t_cell - STC_TEMPERATURE)
+    watts = (
+        gti
+        / STC_IRRADIANCE
+        * plane.kwp
+        * 1000.0
+        * temp_factor
+        * (1.0 - plane.losses / 100.0)
+        * plane.correction
+        / 100.0
+    )
+    if plane.inverter_kw > 0:
+        watts = min(watts, plane.inverter_kw * 1000.0)
+    return max(watts, 0.0)
+
+
+def _rows_from_block(
+    block: Mapping[str, Any], step: timedelta
+) -> list[tuple[datetime, datetime, float | None, float | None, float | None]]:
+    times = block.get("time") or []
+    count = len(times)
+
+    def col(name: str) -> list[Any]:
+        values = list(block.get(name) or [])
+        return values + [None] * (count - len(values))
+
+    gti, temp, wind = (col(name) for name in ("global_tilted_irradiance", "temperature_2m", "wind_speed_10m"))
+    rows = []
+    for i, stamp in enumerate(times):
+        # Open-Meteo radiation values are means over the *preceding* step.
+        end = datetime.fromtimestamp(int(stamp), tz=timezone.utc)
+        rows.append((end - step, end, gti[i], temp[i], wind[i]))
+    return rows
+
+
+def parse_open_meteo(payload: Mapping[str, Any]) -> list[tuple[datetime, datetime, float | None, float | None, float | None]]:
+    """Extract (start, end, gti, temp, wind) rows; prefer 15-minutely data, fall back to hourly.
+
+    Expects the request to use ``timeformat=unixtime``.
+    """
+    for name, step in (("minutely_15", timedelta(minutes=15)), ("hourly", timedelta(hours=1))):
+        block = payload.get(name)
+        if not block:
+            continue
+        values = block.get("global_tilted_irradiance") or []
+        if not any(v is not None for v in values):
+            continue
+        return _rows_from_block(block, step)
+    raise ValueError("Open-Meteo response contains no global_tilted_irradiance data")
+
+
+def build_series(plane: PlaneConfig, payload: Mapping[str, Any]) -> ForecastResult:
+    """Turn one Open-Meteo response into a power series for a plane."""
+    return ForecastResult(
+        [Interval(start, end, plane_power(plane, gti, temp, wind)) for start, end, gti, temp, wind in parse_open_meteo(payload)]
+    )
+
+
+def combine(results: Iterable[ForecastResult], ac_limit_kw: float = 0.0) -> ForecastResult:
+    """Sum several plane series (same model → same time grid) and apply a total AC limit."""
+    buckets: dict[datetime, list[Any]] = {}
+    for result in results:
+        for item in result.intervals:
+            bucket = buckets.setdefault(item.start, [item.end, 0.0])
+            bucket[1] += item.watts
+    limit = ac_limit_kw * 1000.0 if ac_limit_kw and ac_limit_kw > 0 else None
+    return ForecastResult(
+        [
+            Interval(start, end, min(watts, limit) if limit is not None else watts)
+            for start, (end, watts) in buckets.items()
+        ]
+    )
+
+
+@dataclass(slots=True)
+class ForecastResult:
+    """A sorted power time series with query helpers."""
+
+    intervals: list[Interval] = field(default_factory=list)
+    _starts: list[datetime] = field(init=False, repr=False, default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.intervals.sort(key=lambda item: item.start)
+        self._starts = [item.start for item in self.intervals]
+
+    def power_at(self, when: datetime) -> float:
+        """Mean power (W) of the interval containing ``when``."""
+        idx = bisect_right(self._starts, when) - 1
+        if idx >= 0 and self.intervals[idx].end > when:
+            return self.intervals[idx].watts
+        return 0.0
+
+    def energy_between(self, start: datetime, end: datetime) -> float:
+        """Energy in Wh between two instants (partial intervals are prorated)."""
+        if end <= start:
+            return 0.0
+        total = 0.0
+        idx = max(bisect_right(self._starts, start) - 1, 0)
+        for item in self.intervals[idx:]:
+            if item.start >= end:
+                break
+            overlap = (min(item.end, end) - max(item.start, start)).total_seconds()
+            if overlap > 0:
+                total += item.watts * overlap / 3600.0
+        return total
+
+    def peak_between(self, start: datetime, end: datetime) -> tuple[float, datetime | None]:
+        """Highest mean power and the midpoint of its interval within [start, end)."""
+        best: Interval | None = None
+        for item in self.intervals:
+            if item.start < start or item.start >= end:
+                continue
+            if best is None or item.watts > best.watts:
+                best = item
+        if best is None or best.watts <= 0:
+            return 0.0, None
+        return best.watts, best.start + (best.end - best.start) / 2
+
+    def window(self, start: datetime, end: datetime) -> list[Interval]:
+        """Intervals that start within [start, end)."""
+        return [item for item in self.intervals if start <= item.start < end]
+
+    def hourly_wh(self) -> dict[datetime, float]:
+        """Energy per full UTC hour (key = hour start), as needed by the energy dashboard."""
+        hours: dict[datetime, float] = {}
+        for item in self.intervals:
+            hour = item.start.replace(minute=0, second=0, microsecond=0)
+            hours[hour] = hours.get(hour, 0.0) + item.watts * (item.end - item.start).total_seconds() / 3600.0
+        return hours
+
+    @property
+    def last_end(self) -> datetime | None:
+        """End of the forecast horizon."""
+        return self.intervals[-1].end if self.intervals else None

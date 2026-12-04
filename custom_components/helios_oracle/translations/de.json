@@ -1,0 +1,195 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Standort",
+        "description": "Name und Standort deiner PV-Anlage. Die Flächen (Modulfelder) legst du im nächsten Schritt an und kannst jederzeit weitere hinzufügen.",
+        "data": {
+          "name": "Name",
+          "location": "Standort"
+        }
+      },
+      "plane": {
+        "title": "PV-Fläche",
+        "description": "Ein Modulfeld mit einheitlicher Ausrichtung. Weitere Flächen später über „PV-Fläche hinzufügen“.",
+        "data": {
+          "name": "Name der Fläche",
+          "tilt": "Neigung",
+          "azimuth": "Ausrichtung (Azimut)",
+          "kwp": "Leistung",
+          "inverter_kw": "Wechselrichter-Grenze",
+          "losses": "Systemverluste",
+          "temp_coeff": "Temperaturkoeffizient",
+          "correction": "Korrekturfaktor"
+        },
+        "data_description": {
+          "name": "z. B. „Dach Süd“, „Garage“, „Balkonkraftwerk“",
+          "tilt": "0° = flach, 90° = senkrecht (Fassade/Balkon)",
+          "azimuth": "Kompassrichtung: 0° = Nord, 90° = Ost, 180° = Süd, 270° = West",
+          "kwp": "Summe der Modulleistung dieser Fläche (kWp)",
+          "inverter_kw": "Maximale AC-Leistung dieser Fläche, 0 = keine Begrenzung",
+          "losses": "Kabel, Wechselrichter, Verschmutzung, Mismatch – typisch 10–16 %",
+          "temp_coeff": "Aus dem Moduldatenblatt (Pmax), typisch −0,30 bis −0,40 %/K",
+          "correction": "Manuelle Feinjustierung: 100 % = unverändert"
+        }
+      },
+      "reconfigure": {
+        "title": "Standort ändern",
+        "data": {
+          "name": "Name",
+          "location": "Standort"
+        }
+      }
+    },
+    "error": {
+      "name_required": "Bitte einen Namen eingeben."
+    },
+    "abort": {
+      "already_configured": "Dieser Standort ist bereits eingerichtet.",
+      "reconfigure_successful": "Gespeichert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Prognose-Einstellungen",
+        "description": "Wettermodell und Abrufintervall. ICON (DWD) ist für Mitteleuropa meist am besten.",
+        "data": {
+          "model": "Wettermodell",
+          "forecast_days": "Prognosetage",
+          "update_interval": "Aktualisierungsintervall",
+          "ac_limit_kw": "Gesamt-AC-Grenze",
+          "api_key": "Open-Meteo API-Key (optional)"
+        },
+        "data_description": {
+          "model": "Welches Open-Meteo-Modell die Strahlung liefert",
+          "forecast_days": "Wie viele Tage abgerufen werden (1–16)",
+          "update_interval": "Minuten zwischen API-Abrufen (ein Abruf pro Fläche)",
+          "ac_limit_kw": "Begrenzt die Summe aller Flächen, 0 = keine Begrenzung",
+          "api_key": "Nur für einen kostenpflichtigen/kommerziellen Open-Meteo-Tarif"
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "plane": {
+      "entry_type": "PV-Fläche",
+      "initiate_flow": {
+        "user": "PV-Fläche hinzufügen"
+      },
+      "step": {
+        "user": {
+          "title": "PV-Fläche",
+          "description": "Ein Modulfeld mit einheitlicher Ausrichtung. Weitere Flächen später über „PV-Fläche hinzufügen“.",
+          "data": {
+            "name": "Name der Fläche",
+            "tilt": "Neigung",
+            "azimuth": "Ausrichtung (Azimut)",
+            "kwp": "Leistung",
+            "inverter_kw": "Wechselrichter-Grenze",
+            "losses": "Systemverluste",
+            "temp_coeff": "Temperaturkoeffizient",
+            "correction": "Korrekturfaktor"
+          },
+          "data_description": {
+            "name": "z. B. „Dach Süd“, „Garage“, „Balkonkraftwerk“",
+            "tilt": "0° = flach, 90° = senkrecht (Fassade/Balkon)",
+            "azimuth": "Kompassrichtung: 0° = Nord, 90° = Ost, 180° = Süd, 270° = West",
+            "kwp": "Summe der Modulleistung dieser Fläche (kWp)",
+            "inverter_kw": "Maximale AC-Leistung dieser Fläche, 0 = keine Begrenzung",
+            "losses": "Kabel, Wechselrichter, Verschmutzung, Mismatch – typisch 10–16 %",
+            "temp_coeff": "Aus dem Moduldatenblatt (Pmax), typisch −0,30 bis −0,40 %/K",
+            "correction": "Manuelle Feinjustierung: 100 % = unverändert"
+          }
+        },
+        "reconfigure": {
+          "title": "PV-Fläche",
+          "description": "Ein Modulfeld mit einheitlicher Ausrichtung. Weitere Flächen später über „PV-Fläche hinzufügen“.",
+          "data": {
+            "name": "Name der Fläche",
+            "tilt": "Neigung",
+            "azimuth": "Ausrichtung (Azimut)",
+            "kwp": "Leistung",
+            "inverter_kw": "Wechselrichter-Grenze",
+            "losses": "Systemverluste",
+            "temp_coeff": "Temperaturkoeffizient",
+            "correction": "Korrekturfaktor"
+          },
+          "data_description": {
+            "name": "z. B. „Dach Süd“, „Garage“, „Balkonkraftwerk“",
+            "tilt": "0° = flach, 90° = senkrecht (Fassade/Balkon)",
+            "azimuth": "Kompassrichtung: 0° = Nord, 90° = Ost, 180° = Süd, 270° = West",
+            "kwp": "Summe der Modulleistung dieser Fläche (kWp)",
+            "inverter_kw": "Maximale AC-Leistung dieser Fläche, 0 = keine Begrenzung",
+            "losses": "Kabel, Wechselrichter, Verschmutzung, Mismatch – typisch 10–16 %",
+            "temp_coeff": "Aus dem Moduldatenblatt (Pmax), typisch −0,30 bis −0,40 %/K",
+            "correction": "Manuelle Feinjustierung: 100 % = unverändert"
+          }
+        }
+      },
+      "error": {
+        "name_required": "Bitte einen Namen eingeben."
+      },
+      "abort": {
+        "reconfigure_successful": "Gespeichert."
+      }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "best_match": "Beste Wahl (automatisch)",
+        "icon_seamless": "DWD ICON nahtlos (D2 → EU → global)",
+        "icon_d2": "DWD ICON-D2 (2 km, 2 Tage)",
+        "icon_eu": "DWD ICON-EU (7 km)",
+        "ecmwf_ifs025": "ECMWF IFS 0,25°",
+        "gfs_seamless": "NOAA GFS nahtlos",
+        "meteofrance_seamless": "Météo-France nahtlos",
+        "knmi_seamless": "KNMI nahtlos",
+        "dmi_seamless": "DMI nahtlos",
+        "metno_seamless": "MET Norway nahtlos",
+        "ukmo_seamless": "UK Met Office nahtlos"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "power_now": {
+        "name": "Leistung jetzt"
+      },
+      "power_next_hour": {
+        "name": "Leistung in einer Stunde"
+      },
+      "energy_current_hour": {
+        "name": "Energie diese Stunde"
+      },
+      "energy_next_hour": {
+        "name": "Energie nächste 60 Minuten"
+      },
+      "energy_today": {
+        "name": "Energie heute"
+      },
+      "energy_today_remaining": {
+        "name": "Energie heute verbleibend"
+      },
+      "energy_tomorrow": {
+        "name": "Energie morgen"
+      },
+      "energy_day_after_tomorrow": {
+        "name": "Energie übermorgen"
+      },
+      "peak_power_today": {
+        "name": "Spitzenleistung heute"
+      },
+      "peak_time_today": {
+        "name": "Spitzenzeit heute"
+      },
+      "peak_power_tomorrow": {
+        "name": "Spitzenleistung morgen"
+      },
+      "peak_time_tomorrow": {
+        "name": "Spitzenzeit morgen"
+      }
+    }
+  }
+}

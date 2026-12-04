@@ -1,0 +1,195 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Site",
+        "description": "Name and location of your PV system. Planes (module fields) are added in the next step and can be extended at any time.",
+        "data": {
+          "name": "Name",
+          "location": "Location"
+        }
+      },
+      "plane": {
+        "title": "PV plane",
+        "description": "Configure one module field with a single orientation. Add further planes later via \"Add PV plane\".",
+        "data": {
+          "name": "Plane name",
+          "tilt": "Tilt",
+          "azimuth": "Orientation (azimuth)",
+          "kwp": "Peak power",
+          "inverter_kw": "Inverter limit",
+          "losses": "System losses",
+          "temp_coeff": "Temperature coefficient",
+          "correction": "Correction factor"
+        },
+        "data_description": {
+          "name": "e.g. \"Roof south\", \"Garage\", \"Balcony\"",
+          "tilt": "0° = flat, 90° = vertical (facade/balcony)",
+          "azimuth": "Compass bearing: 0° = north, 90° = east, 180° = south, 270° = west",
+          "kwp": "Total module power of this plane (kWp)",
+          "inverter_kw": "Maximum AC power of this plane, 0 = no limit",
+          "losses": "Cabling, inverter, soiling, mismatch – typically 10–16 %",
+          "temp_coeff": "From the module datasheet (Pmax), typically −0.30 to −0.40 %/K",
+          "correction": "Manual fine tuning: 100 % = unchanged"
+        }
+      },
+      "reconfigure": {
+        "title": "Change site",
+        "data": {
+          "name": "Name",
+          "location": "Location"
+        }
+      }
+    },
+    "error": {
+      "name_required": "Please enter a name."
+    },
+    "abort": {
+      "already_configured": "This location is already configured.",
+      "reconfigure_successful": "Saved."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Forecast settings",
+        "description": "Weather model and polling. ICON (DWD) works best in Central Europe.",
+        "data": {
+          "model": "Weather model",
+          "forecast_days": "Forecast days",
+          "update_interval": "Update interval",
+          "ac_limit_kw": "Total AC limit",
+          "api_key": "Open-Meteo API key (optional)"
+        },
+        "data_description": {
+          "model": "Which Open-Meteo model supplies the irradiance",
+          "forecast_days": "How many days to fetch (1–16)",
+          "update_interval": "Minutes between API requests (one request per plane)",
+          "ac_limit_kw": "Clips the summed power of all planes, 0 = no limit",
+          "api_key": "Only for a paid/commercial Open-Meteo plan"
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "plane": {
+      "entry_type": "PV plane",
+      "initiate_flow": {
+        "user": "Add PV plane"
+      },
+      "step": {
+        "user": {
+          "title": "PV plane",
+          "description": "Configure one module field with a single orientation. Add further planes later via \"Add PV plane\".",
+          "data": {
+            "name": "Plane name",
+            "tilt": "Tilt",
+            "azimuth": "Orientation (azimuth)",
+            "kwp": "Peak power",
+            "inverter_kw": "Inverter limit",
+            "losses": "System losses",
+            "temp_coeff": "Temperature coefficient",
+            "correction": "Correction factor"
+          },
+          "data_description": {
+            "name": "e.g. \"Roof south\", \"Garage\", \"Balcony\"",
+            "tilt": "0° = flat, 90° = vertical (facade/balcony)",
+            "azimuth": "Compass bearing: 0° = north, 90° = east, 180° = south, 270° = west",
+            "kwp": "Total module power of this plane (kWp)",
+            "inverter_kw": "Maximum AC power of this plane, 0 = no limit",
+            "losses": "Cabling, inverter, soiling, mismatch – typically 10–16 %",
+            "temp_coeff": "From the module datasheet (Pmax), typically −0.30 to −0.40 %/K",
+            "correction": "Manual fine tuning: 100 % = unchanged"
+          }
+        },
+        "reconfigure": {
+          "title": "PV plane",
+          "description": "Configure one module field with a single orientation. Add further planes later via \"Add PV plane\".",
+          "data": {
+            "name": "Plane name",
+            "tilt": "Tilt",
+            "azimuth": "Orientation (azimuth)",
+            "kwp": "Peak power",
+            "inverter_kw": "Inverter limit",
+            "losses": "System losses",
+            "temp_coeff": "Temperature coefficient",
+            "correction": "Correction factor"
+          },
+          "data_description": {
+            "name": "e.g. \"Roof south\", \"Garage\", \"Balcony\"",
+            "tilt": "0° = flat, 90° = vertical (facade/balcony)",
+            "azimuth": "Compass bearing: 0° = north, 90° = east, 180° = south, 270° = west",
+            "kwp": "Total module power of this plane (kWp)",
+            "inverter_kw": "Maximum AC power of this plane, 0 = no limit",
+            "losses": "Cabling, inverter, soiling, mismatch – typically 10–16 %",
+            "temp_coeff": "From the module datasheet (Pmax), typically −0.30 to −0.40 %/K",
+            "correction": "Manual fine tuning: 100 % = unchanged"
+          }
+        }
+      },
+      "error": {
+        "name_required": "Please enter a name."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "best_match": "Best match (automatic)",
+        "icon_seamless": "DWD ICON seamless (D2 → EU → global)",
+        "icon_d2": "DWD ICON-D2 (2 km, 2 days)",
+        "icon_eu": "DWD ICON-EU (7 km)",
+        "ecmwf_ifs025": "ECMWF IFS 0.25°",
+        "gfs_seamless": "NOAA GFS seamless",
+        "meteofrance_seamless": "Météo-France seamless",
+        "knmi_seamless": "KNMI seamless",
+        "dmi_seamless": "DMI seamless",
+        "metno_seamless": "MET Norway seamless",
+        "ukmo_seamless": "UK Met Office seamless"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "power_now": {
+        "name": "Power now"
+      },
+      "power_next_hour": {
+        "name": "Power in one hour"
+      },
+      "energy_current_hour": {
+        "name": "Energy this hour"
+      },
+      "energy_next_hour": {
+        "name": "Energy next 60 minutes"
+      },
+      "energy_today": {
+        "name": "Energy today"
+      },
+      "energy_today_remaining": {
+        "name": "Energy remaining today"
+      },
+      "energy_tomorrow": {
+        "name": "Energy tomorrow"
+      },
+      "energy_day_after_tomorrow": {
+        "name": "Energy day after tomorrow"
+      },
+      "peak_power_today": {
+        "name": "Peak power today"
+      },
+      "peak_time_today": {
+        "name": "Peak time today"
+      },
+      "peak_power_tomorrow": {
+        "name": "Peak power tomorrow"
+      },
+      "peak_time_tomorrow": {
+        "name": "Peak time tomorrow"
+      }
+    }
+  }
+}

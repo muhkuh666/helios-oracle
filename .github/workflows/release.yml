@@ -1,0 +1,47 @@
+name: Release
+
+# Bump "version" in manifest.json and push to main → tag + GitHub release are created automatically.
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/helios_oracle/manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: version
+        run: echo "version=$(jq -r .version custom_components/helios_oracle/manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Create release if tag is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          TAG="v${VERSION}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists – nothing to do."
+            exit 0
+          fi
+          cd custom_components/helios_oracle && zip -r ../../helios_oracle.zip . && cd ../..
+          cat > notes.md <<NOTES
+          ## 🇬🇧 Helios Oracle ${TAG}
+          PV forecast for Home Assistant based on Open-Meteo – any number of planes, energy dashboard support.
+
+          ## 🇩🇪 Helios Oracle ${TAG}
+          PV-Prognose für Home Assistant auf Basis von Open-Meteo – beliebig viele Flächen, Energie-Dashboard-Unterstützung.
+
+          ---
+          ☕ Like it? / Gefällt's dir? → [Buy Me a Coffee](https://buymeacoffee.com/muhkuh666)
+          NOTES
+          gh release create "$TAG" helios_oracle.zip --title "Helios Oracle ${TAG}" --notes-file notes.md --generate-notes
