@@ -1,4 +1,11 @@
-# ☀️ Helios Oracle
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/helios_oracle/brand/dark_logo@2x.png">
+    <img alt="Helios Oracle" src="custom_components/helios_oracle/brand/logo@2x.png" height="96">
+  </picture>
+</p>
+
+# Helios Oracle
 
 **PV forecast for Home Assistant – any number of planes, powered by [Open-Meteo](https://open-meteo.com).**
 **PV-Prognose für Home Assistant – beliebig viele Flächen, Daten von [Open-Meteo](https://open-meteo.com).**
