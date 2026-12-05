@@ -26,6 +26,13 @@ from .const import (
     CONF_AC_LIMIT,
     CONF_ACTUAL_SENSOR,
     CONF_API_KEY,
+    CONF_BASE_LOAD,
+    CONF_BATTERY_CAPACITY,
+    CONF_BATTERY_POWER,
+    CONF_BATTERY_SOC,
+    CONF_LOAD_SENSOR,
+    CONF_SOC_FULL,
+    CONF_WINDOW_HOURS,
     CONF_FORECAST_DAYS,
     CONF_HALF_LIFE,
     CONF_LEARNING,
@@ -43,7 +50,8 @@ from .const import (
     SUBENTRY_PLANE,
 )
 from .forecast import ForecastResult, Interval, PlaneConfig, apply_correction, build_series, combine, sun_position
-from .learning import SLOT, PlaneLearner, PowerIntegrator
+from .learning import SLOT, PlaneLearner, PowerIntegrator, slot_floor
+from .planner import BatteryPlan, LoadProfile, Window, best_window, simulate_battery, surplus_between
 
 type HeliosOracleConfigEntry = ConfigEntry[HeliosOracleCoordinator]
 
@@ -100,6 +108,9 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         self.learners: dict[str, PlaneLearner] = {}
         self._integrators: dict[str, PowerIntegrator] = {}
         self._sensor_planes: dict[str, list[str]] = {}
+        self._curtailed: set[datetime] = set()
+        self.load_profile = LoadProfile()
+        self._load_integrator: PowerIntegrator | None = None
 
     # ------------------------------------------------------------------ setup
 
@@ -120,9 +131,28 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         subentry = self.config_entry.subentries.get(subentry_id)
         return subentry.data.get(CONF_ACTUAL_SENSOR) if subentry else None
 
+    @property
+    def load_sensor(self) -> str | None:
+        return self.options.get(CONF_LOAD_SENSOR) or None
+
+    @property
+    def soc_sensor(self) -> str | None:
+        return self.options.get(CONF_BATTERY_SOC) or None
+
+    def soc_percent(self) -> float | None:
+        state = self.hass.states.get(self.soc_sensor) if self.soc_sensor else None
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+        try:
+            return float(state.state)
+        except ValueError:
+            return None
+
     async def async_setup_learning(self) -> None:
-        """Load the learned data and start following the actual power sensors."""
-        self._stored = (await self._store.async_load() or {}).get("planes", {})
+        """Load the learned data and start following the actual power and load sensors."""
+        stored = await self._store.async_load() or {}
+        self._stored = stored.get("planes", {})
+        self.load_profile = LoadProfile.from_dict(14.0, stored.get("load"))
         half_life = float(self.options[CONF_HALF_LIFE])
         for subentry_id, plane in self.planes.items():
             sensor = self.actual_sensor(subentry_id)
@@ -132,21 +162,29 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
             self._integrators[subentry_id] = PowerIntegrator()
             self._sensor_planes.setdefault(sensor, []).append(subentry_id)
 
-        if not self._sensor_planes:
-            return
         now = dt_util.utcnow()
+        tracked = list(self._sensor_planes)
+        if self.load_sensor:
+            self._load_integrator = PowerIntegrator()
+            self._load_integrator.update(now, state_to_watts(self.hass.states.get(self.load_sensor)))
+            if self.load_sensor not in tracked:
+                tracked.append(self.load_sensor)
+        if not tracked:
+            return
         for entity_id, subentry_ids in self._sensor_planes.items():
             watts = state_to_watts(self.hass.states.get(entity_id))
             for subentry_id in subentry_ids:
                 self._integrators[subentry_id].update(now, watts)
         self.config_entry.async_on_unload(
-            async_track_state_change_event(self.hass, list(self._sensor_planes), self._async_sensor_changed)
+            async_track_state_change_event(self.hass, tracked, self._async_sensor_changed)
         )
 
     @callback
     def _async_sensor_changed(self, event: Event[EventStateChangedData]) -> None:
         watts = state_to_watts(event.data["new_state"])
         now = dt_util.utcnow()
+        if self._load_integrator is not None and event.data["entity_id"] == self.load_sensor:
+            self._load_integrator.update(now, watts)
         for subentry_id in self._sensor_planes.get(event.data["entity_id"], []):
             self._integrators[subentry_id].update(now, watts)
 
@@ -157,7 +195,7 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         try:
             payloads = await asyncio.gather(*(self._fetch(plane) for plane in planes.values()))
             raw = {
-                subentry_id: build_series(plane, payload, clip=False)
+                subentry_id: build_series(plane, payload, clip=False, sun=self.sun)
                 for (subentry_id, plane), payload in zip(planes.items(), payloads, strict=True)
             }
         except (aiohttp.ClientError, TimeoutError, OpenMeteoError, ValueError) as err:
@@ -209,8 +247,16 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
     def sun(self, when: datetime) -> tuple[float, float]:
         return sun_position(when, self.config_entry.data[CONF_LATITUDE], self.config_entry.data[CONF_LONGITUDE])
 
+    def beam_now(self, subentry_id: str) -> float:
+        """Expected direct-light share on a plane right now (1.0 without forecast data)."""
+        raw = self.data.raw.get(subentry_id) if self.data else None
+        if raw is None:
+            return 1.0
+        now = dt_util.utcnow()
+        return raw.beam_between(slot_floor(now), slot_floor(now) + SLOT) if raw.power_at(now) > 0 else 1.0
+
     def factor_now(self, subentry_id: str) -> float | None:
-        """Learned correction for the current sun position (None at night / without learner)."""
+        """Learned total correction for the current sun position and light (None at night / without learner)."""
         learner = self.learners.get(subentry_id)
         if learner is None:
             return None
@@ -218,12 +264,12 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         azimuth, elevation = self.sun(now)
         if elevation <= 0:
             return None
-        return learner.factor(azimuth, elevation, now)
+        return learner.multiplier(azimuth, elevation, self.beam_now(subentry_id), now)
 
     def _factor_fn(self, learner: PlaneLearner, now: datetime) -> Callable[[Interval], float]:
         def factor(item: Interval) -> float:
             azimuth, elevation = self.sun(item.start + (item.end - item.start) / 2)
-            return learner.factor(azimuth, elevation, now)
+            return learner.multiplier(azimuth, elevation, item.beam, now)
 
         return factor
 
@@ -262,6 +308,9 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         raw_w, actual_w = raw_wh * slots_per_hour, actual_wh * slots_per_hour
         if raw_w < MIN_POWER_SHARE * plane.kwp * 1000.0:
             return True
+        # Battery full → the inverter may have curtailed: says nothing about the plane.
+        if slot_start in self._curtailed:
+            return True
         # Clipped slots say nothing about the plane – clipping is modelled anyway.
         if plane.inverter_kw > 0 and max(raw_w, actual_w) >= CLIP_MARGIN * plane.inverter_kw * 1000.0:
             return True
@@ -272,7 +321,8 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
                 return True
 
         azimuth, elevation = self.sun(slot_start + SLOT / 2)
-        learner.add_sample(azimuth, elevation, raw_wh, actual_wh, dt_util.utcnow())
+        beam = raw.beam_between(slot_start, slot_end)
+        learner.add_sample(azimuth, elevation, raw_wh, actual_wh, dt_util.utcnow(), beam_share=beam)
         return True
 
     @callback
@@ -280,6 +330,16 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         """Every minute: close finished slots, learn, refresh time-dependent sensor values."""
         now = dt_util.utcnow()
         changed = False
+        soc = self.soc_percent()
+        if soc is not None and soc >= float(self.options[CONF_SOC_FULL]):
+            self._curtailed.add(slot_floor(now))
+        self._curtailed = {slot for slot in self._curtailed if now - slot < timedelta(hours=2)}
+        if self._load_integrator is not None:
+            self._load_integrator.advance(now)
+            for slot_start, energy, covered in self._load_integrator.pop_finished():
+                if covered >= MIN_COVERAGE * SLOT.total_seconds():
+                    self.load_profile.add(self._slot_of_day(slot_start), energy * SLOT.total_seconds() / covered * 4.0)
+                    changed = True
         for subentry_id, integrator in self._integrators.items():
             integrator.advance(now)
             for slot_start, energy, covered in integrator.pop_finished():
@@ -307,9 +367,58 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         existing = set(self.config_entry.subentries)
         planes = {k: v for k, v in self._stored.items() if k in existing and k not in self.learners}
         planes.update({k: learner.to_dict() for k, learner in self.learners.items()})
-        return {"planes": planes}
+        return {"planes": planes, "load": self.load_profile.to_dict()}
 
     async def async_save(self) -> None:
         """Write learned data immediately (on unload / reload)."""
-        if self.learners:
+        if self.learners or self._load_integrator is not None:
             await self._store.async_save(self._data_to_save())
+
+    # ------------------------------------------------------------- planning
+
+    @staticmethod
+    def _slot_of_day(when: datetime) -> int:
+        local = dt_util.as_local(when)
+        return local.hour * 4 + local.minute // 15
+
+    def load_w(self, item: Interval) -> float:
+        """Expected household load (W) during an interval: learned profile, else base load."""
+        fallback = float(self.options[CONF_BASE_LOAD])
+        if item.end - item.start <= SLOT:
+            return self.load_profile.value(self._slot_of_day(item.start), fallback)
+        slots = int((item.end - item.start) / SLOT)
+        return sum(self.load_profile.value(self._slot_of_day(item.start + SLOT * i), fallback) for i in range(slots)) / slots
+
+    def _day_bounds(self, offset: int) -> tuple[datetime, datetime]:
+        day = dt_util.as_local(dt_util.utcnow()).date() + timedelta(days=offset)
+        return dt_util.start_of_local_day(day), dt_util.start_of_local_day(day + timedelta(days=1))
+
+    def best_window(self, offset: int) -> Window | None:
+        """Sunniest block (most surplus over the household load) today (0, from now on) or tomorrow (1)."""
+        if self.data is None:
+            return None
+        start, end = self._day_bounds(offset)
+        if offset == 0:
+            start = max(start, slot_floor(dt_util.utcnow()) + SLOT)
+        return best_window(self.data.total, self.load_w, start, end, float(self.options[CONF_WINDOW_HOURS]))
+
+    def surplus_remaining_today(self) -> float | None:
+        if self.data is None:
+            return None
+        return surplus_between(self.data.total, self.load_w, dt_util.utcnow(), self._day_bounds(0)[1])
+
+    def battery_plan(self) -> BatteryPlan | None:
+        capacity = float(self.options[CONF_BATTERY_CAPACITY])
+        soc = self.soc_percent()
+        if self.data is None or capacity <= 0 or soc is None:
+            return None
+        return simulate_battery(
+            self.data.total,
+            self.load_w,
+            dt_util.utcnow(),
+            soc,
+            capacity * 1000.0,
+            float(self.options[CONF_BATTERY_POWER]) * 1000.0,
+            self._day_bounds(1)[1],
+            float(self.options[CONF_SOC_FULL]),
+        )

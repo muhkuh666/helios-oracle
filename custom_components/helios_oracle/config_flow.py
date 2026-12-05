@@ -45,18 +45,25 @@ from .const import (
     CONF_ACTUAL_SENSOR,
     CONF_API_KEY,
     CONF_AZIMUTH,
+    CONF_BASE_LOAD,
+    CONF_BATTERY_CAPACITY,
+    CONF_BATTERY_POWER,
+    CONF_BATTERY_SOC,
     CONF_CORRECTION,
     CONF_FORECAST_DAYS,
     CONF_HALF_LIFE,
     CONF_INVERTER_KW,
     CONF_KWP,
     CONF_LEARNING,
+    CONF_LOAD_SENSOR,
     CONF_LOCATION,
     CONF_LOSSES,
     CONF_MODEL,
+    CONF_SOC_FULL,
     CONF_TEMP_COEFF,
     CONF_TILT,
     CONF_UPDATE_INTERVAL,
+    CONF_WINDOW_HOURS,
     DEFAULT_OPTIONS,
     DOMAIN,
     MODELS,
@@ -108,6 +115,37 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Optional(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
     }
 )
+
+
+ENERGY_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_BATTERY_SOC): EntitySelector(
+            EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.BATTERY)
+        ),
+        vol.Required(CONF_BATTERY_CAPACITY): _number(0, 500, 0.1, "kWh"),
+        vol.Required(CONF_BATTERY_POWER): _number(0, 100, 0.1, "kW"),
+        vol.Required(CONF_SOC_FULL): _number(50, 100, 1, "%"),
+        vol.Optional(CONF_LOAD_SENSOR): EntitySelector(
+            EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.POWER)
+        ),
+        vol.Required(CONF_BASE_LOAD): _number(0, 20000, 10, "W"),
+        vol.Required(CONF_WINDOW_HOURS): _number(0.5, 6, 0.5, "h"),
+    }
+)
+
+
+def _clean_energy(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    options: dict[str, Any] = {
+        CONF_BATTERY_CAPACITY: float(user_input[CONF_BATTERY_CAPACITY]),
+        CONF_BATTERY_POWER: float(user_input[CONF_BATTERY_POWER]),
+        CONF_SOC_FULL: int(user_input[CONF_SOC_FULL]),
+        CONF_BASE_LOAD: int(user_input[CONF_BASE_LOAD]),
+        CONF_WINDOW_HOURS: float(user_input[CONF_WINDOW_HOURS]),
+    }
+    for key in (CONF_BATTERY_SOC, CONF_LOAD_SENSOR):
+        if value := user_input.get(key):
+            options[key] = value
+    return options
 
 
 def _clean_plane(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -230,15 +268,29 @@ class HeliosOracleConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HeliosOracleOptionsFlow(OptionsFlow):
-    """Forecast settings (weather model, horizon, polling, total AC limit, API key)."""
+    """Step 1: forecast + learning. Step 2: battery and household load."""
+
+    def __init__(self) -> None:
+        self._options: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data=_clean_options(user_input))
+            self._options = _clean_options(user_input)
+            return await self.async_step_energy()
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
                 OPTIONS_SCHEMA, {**DEFAULT_OPTIONS, **self.config_entry.options}
+            ),
+        )
+
+    async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data={**self._options, **_clean_energy(user_input)})
+        return self.async_show_form(
+            step_id="energy",
+            data_schema=self.add_suggested_values_to_schema(
+                ENERGY_SCHEMA, {**DEFAULT_OPTIONS, **self.config_entry.options}
             ),
         )
 

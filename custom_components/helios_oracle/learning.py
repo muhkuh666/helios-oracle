@@ -5,15 +5,23 @@ Pure Python (no Home Assistant imports) so it can be unit-tested.
 Idea
 ----
 Forecast errors caused by the weather are random and average out. Errors
-caused by the site itself (a tree, the neighbour's roof, soiling, a wrong
-kWp value, module mismatch …) are *systematic* and depend on where the sun
-is. So every finished 15-minute slot, the measured energy of a plane is
-compared with its raw forecast and both are added to a bin of a sky map
-(sun azimuth × sun elevation). The correction factor for any future
-interval is the ratio actual / predicted of its bin (blended with the
-neighbouring bins and pulled towards 1.0 while there is little data).
-Old knowledge fades out with a configurable half-life, so the map follows
-seasonal changes (leaves on trees, snow, cleaning).
+caused by the site itself are *systematic*. Two kinds are learned apart:
+
+* Direct sunlight (beam) is blocked by a tree, the neighbour's roof or a
+  chimney only when the sun is in a certain spot. Beam errors go into a
+  sky map (sun azimuth × sun elevation); each bin holds the ratio
+  actual / predicted of the beam part.
+* Diffuse light comes from the whole sky and is hardly affected by such
+  obstacles. A single diffuse factor per plane catches the rest (soiling,
+  a too optimistic kWp value, model bias on overcast days).
+
+Every finished 15-minute slot, the measured energy is compared with the
+raw forecast: with little direct light it updates the diffuse factor,
+with plenty of direct light it updates the sky-map bin of the sun's
+position (after taking the diffuse part out). A future interval with
+direct share s is corrected by (1 − s) · diffuse + s · beam(sun).
+Factors start at 1.0 and only move with enough evidence; old knowledge
+fades with a configurable half-life, so the map follows the seasons.
 """
 
 from __future__ import annotations
@@ -29,9 +37,12 @@ FACTOR_MIN = 0.05
 FACTOR_MAX = 2.0
 SAMPLE_RATIO_CAP = 2.0  # one sample may count at most 2× the prediction
 NEIGHBOUR_WEIGHT = 0.25
-PRIOR_WH_PER_KWP = 500.0  # how much evidence it takes to move away from 1.0
+PRIOR_WH_PER_KWP = 100.0  # evidence (Wh per kWp) it takes to move halfway away from 1.0
 DAILY_HISTORY_DAYS = 31
 SLOT = timedelta(minutes=15)
+DATA_VERSION = 2  # 2 = separate beam map + diffuse factor
+BEAM_MIN_SHARE = 0.35  # at least this much direct light → learn the sky map
+DIFFUSE_MAX_SHARE = 0.2  # at most this much direct light → learn the diffuse factor
 
 
 def _bin_index(azimuth: float, elevation: float) -> tuple[int, int]:
@@ -56,6 +67,7 @@ class PlaneLearner:
     kwp: float
     half_life_days: float = 30.0
     bins: dict[str, _Bin] = field(default_factory=dict)
+    diffuse: _Bin = field(default_factory=_Bin)
     samples: int = 0
     daily: dict[str, list[float]] = field(default_factory=dict)  # date → [raw, forecast, actual] Wh
 
@@ -91,21 +103,50 @@ class PlaneLearner:
         prior = self.prior_wh
         return min(max((actual + prior) / (predicted + prior), FACTOR_MIN), FACTOR_MAX)
 
-    def add_sample(self, azimuth: float, elevation: float, predicted_wh: float, actual_wh: float, now: datetime) -> bool:
+    def diffuse_factor(self, now: datetime) -> float:
+        """Correction for diffuse light (whole plane, independent of the sun's position)."""
+        a, p = self._decay(self.diffuse, now.timestamp())
+        prior = self.prior_wh
+        return min(max((a + prior) / (p + prior), FACTOR_MIN), FACTOR_MAX)
+
+    def multiplier(self, azimuth: float, elevation: float, beam_share: float, now: datetime) -> float:
+        """Total correction for an interval with the given direct-light share."""
+        share = min(max(beam_share, 0.0), 1.0)
+        return (1.0 - share) * self.diffuse_factor(now) + share * self.factor(azimuth, elevation, now)
+
+    def _accumulate(self, item: _Bin, predicted_wh: float, actual_wh: float, ts: float) -> None:
+        actual_wh = min(max(actual_wh, 0.0), predicted_wh * SAMPLE_RATIO_CAP)
+        a, p = self._decay(item, ts)
+        item.actual, item.predicted, item.updated = a + actual_wh, p + predicted_wh, ts
+
+    def add_sample(
+        self,
+        azimuth: float,
+        elevation: float,
+        predicted_wh: float,
+        actual_wh: float,
+        now: datetime,
+        beam_share: float = 1.0,
+    ) -> bool:
         """Learn from one finished slot. Returns True if the sample was used."""
         if elevation < MIN_ELEVATION or predicted_wh <= 0:
             return False
-        actual_wh = min(max(actual_wh, 0.0), predicted_wh * SAMPLE_RATIO_CAP)
         ts = now.timestamp()
-        key = _key(*_bin_index(azimuth, elevation))
-        item = self.bins.setdefault(key, _Bin())
-        a, p = self._decay(item, ts)
-        item.actual, item.predicted, item.updated = a + actual_wh, p + predicted_wh, ts
+        if beam_share <= DIFFUSE_MAX_SHARE:
+            self._accumulate(self.diffuse, predicted_wh, actual_wh, ts)
+        elif beam_share >= BEAM_MIN_SHARE:
+            diffuse_wh = predicted_wh * (1.0 - beam_share)
+            beam_actual = actual_wh - diffuse_wh * self.diffuse_factor(now)
+            key = _key(*_bin_index(azimuth, elevation))
+            self._accumulate(self.bins.setdefault(key, _Bin()), predicted_wh * beam_share, beam_actual, ts)
+        else:
+            return False  # mixed light: says little about either part
         self.samples += 1
         return True
 
     def reset(self) -> None:
         self.bins.clear()
+        self.diffuse = _Bin()
         self.samples = 0
         self.daily.clear()
 
@@ -157,7 +198,9 @@ class PlaneLearner:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "v": DATA_VERSION,
             "samples": self.samples,
+            "diffuse": [round(self.diffuse.actual, 2), round(self.diffuse.predicted, 2), self.diffuse.updated],
             "bins": {k: [round(b.actual, 2), round(b.predicted, 2), b.updated] for k, b in self.bins.items()},
             "daily": {k: [round(v, 1) for v in vals] for k, vals in self.daily.items()},
         }
@@ -167,10 +210,14 @@ class PlaneLearner:
         learner = cls(kwp=kwp, half_life_days=half_life_days)
         if not data:
             return learner
+        learner.daily = {k: [float(x) for x in v] for k, v in (data.get("daily") or {}).items()}
+        if data.get("v") != DATA_VERSION:
+            return learner  # older map mixed direct and diffuse light: start the map fresh, keep history
         learner.samples = int(data.get("samples", 0))
         for key, (actual, predicted, updated) in (data.get("bins") or {}).items():
             learner.bins[key] = _Bin(float(actual), float(predicted), float(updated))
-        learner.daily = {k: [float(x) for x in v] for k, v in (data.get("daily") or {}).items()}
+        if diffuse := data.get("diffuse"):
+            learner.diffuse = _Bin(*(float(x) for x in diffuse))
         return learner
 
 

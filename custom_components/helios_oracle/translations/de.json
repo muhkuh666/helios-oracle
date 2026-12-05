@@ -74,6 +74,28 @@
           "learning": "Prognose mit dem korrigieren, was aus Flächen mit Ist-Leistungssensor gelernt wurde",
           "half_life_days": "Nach so vielen Tagen zählen alte Beobachtungen nur noch halb – kürzer passt sich schneller an Jahreszeiten an, länger ist ruhiger"
         }
+      },
+      "energy": {
+        "title": "Batterie & Haushalt",
+        "description": "Optional. Für „Batterie voll um“, das beste Zeitfenster und die Überschuss-Prognose – und um das Lernen zu pausieren, solange eine volle Batterie den Wechselrichter abregeln könnte.",
+        "data": {
+          "battery_soc_sensor": "Batterie-Ladestand (Sensor)",
+          "battery_capacity_kwh": "Nutzbare Batteriekapazität",
+          "battery_max_power_kw": "Max. Lade-/Entladeleistung",
+          "soc_full_percent": "Batterie gilt als voll ab",
+          "load_sensor": "Hausverbrauch (Sensor)",
+          "base_load_w": "Grundlast",
+          "window_hours": "Länge des besten Zeitfensters"
+        },
+        "data_description": {
+          "battery_soc_sensor": "Ladestand in %. Solange er auf oder über dem Voll-Wert liegt, wird nicht gelernt (Wechselrichter regelt evtl. ab)",
+          "battery_capacity_kwh": "0 = keine Batterie-Prognose",
+          "battery_max_power_kw": "0 = unbegrenzt",
+          "soc_full_percent": "Viele Batterien hören bei 95–100 % auf",
+          "load_sensor": "Aktueller Verbrauch des Hauses in W oder kW – daraus wird ein typisches Tagesprofil gelernt",
+          "base_load_w": "Gilt, bis das Verbrauchsprofil gelernt ist, oder ohne Verbrauchssensor",
+          "window_hours": "z. B. 2 h für Spül- oder Waschmaschine"
+        }
       }
     }
   },
@@ -208,6 +230,18 @@
       },
       "learning_samples": {
         "name": "Lern-Stichproben"
+      },
+      "best_window_today": {
+        "name": "Bestes Zeitfenster heute"
+      },
+      "best_window_tomorrow": {
+        "name": "Bestes Zeitfenster morgen"
+      },
+      "surplus_today_remaining": {
+        "name": "Überschuss heute verbleibend"
+      },
+      "battery_full_time": {
+        "name": "Batterie voll um"
       }
     },
     "button": {

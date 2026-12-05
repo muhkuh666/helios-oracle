@@ -61,6 +61,7 @@ class Interval:
     start: datetime
     end: datetime
     watts: float
+    beam: float = 1.0  # share of direct (beam) light in the plane's irradiance, 0..1
 
 
 def plane_power(
@@ -128,15 +129,17 @@ def apply_correction(
                 item.start,
                 item.end,
                 max(clip_power(plane, item.watts * (factor_fn(item) if factor_fn and item.watts > 0 else 1.0)), 0.0),
+                item.beam,
             )
             for item in raw.intervals
         ]
     )
 
 
-def _rows_from_block(
-    block: Mapping[str, Any], step: timedelta
-) -> list[tuple[datetime, datetime, float | None, float | None, float | None]]:
+Row = tuple[datetime, datetime, float | None, float | None, float | None, float | None]
+
+
+def _rows_from_block(block: Mapping[str, Any], step: timedelta) -> list[Row]:
     times = block.get("time") or []
     count = len(times)
 
@@ -144,17 +147,20 @@ def _rows_from_block(
         values = list(block.get(name) or [])
         return values + [None] * (count - len(values))
 
-    gti, temp, wind = (col(name) for name in ("global_tilted_irradiance", "temperature_2m", "wind_speed_10m"))
+    gti, temp, wind, dni = (
+        col(name)
+        for name in ("global_tilted_irradiance", "temperature_2m", "wind_speed_10m", "direct_normal_irradiance")
+    )
     rows = []
     for i, stamp in enumerate(times):
         # Open-Meteo radiation values are means over the *preceding* step.
         end = datetime.fromtimestamp(int(stamp), tz=timezone.utc)
-        rows.append((end - step, end, gti[i], temp[i], wind[i]))
+        rows.append((end - step, end, gti[i], temp[i], wind[i], dni[i]))
     return rows
 
 
-def parse_open_meteo(payload: Mapping[str, Any]) -> list[tuple[datetime, datetime, float | None, float | None, float | None]]:
-    """Extract (start, end, gti, temp, wind) rows; prefer 15-minutely data, fall back to hourly.
+def parse_open_meteo(payload: Mapping[str, Any]) -> list[Row]:
+    """Extract (start, end, gti, temp, wind, dni) rows; prefer 15-minutely data, fall back to hourly.
 
     Expects the request to use ``timeformat=unixtime``.
     """
@@ -169,17 +175,40 @@ def parse_open_meteo(payload: Mapping[str, Any]) -> list[tuple[datetime, datetim
     raise ValueError("Open-Meteo response contains no global_tilted_irradiance data")
 
 
-def build_series(plane: PlaneConfig, payload: Mapping[str, Any], clip: bool = True) -> ForecastResult:
+def incidence_cos(plane: PlaneConfig, sun_azimuth: float, sun_elevation: float) -> float:
+    """Cosine of the angle between the sun and the plane's normal (≤ 0: sun behind the plane)."""
+    el, tilt = radians(sun_elevation), radians(plane.tilt)
+    return sin(el) * cos(tilt) + cos(el) * sin(tilt) * cos(radians(sun_azimuth - plane.azimuth))
+
+
+def beam_share(
+    plane: PlaneConfig, gti: float | None, dni: float | None, sun_azimuth: float, sun_elevation: float
+) -> float:
+    """Share of direct sunlight in the irradiance on the plane (rest = diffuse sky + ground)."""
+    if not gti or gti <= 0 or dni is None or sun_elevation <= 0:
+        return 0.0
+    beam = max(dni, 0.0) * max(incidence_cos(plane, sun_azimuth, sun_elevation), 0.0)
+    return min(max(beam / gti, 0.0), 1.0)
+
+
+SunFn = Callable[[datetime], tuple[float, float]]
+
+
+def build_series(
+    plane: PlaneConfig, payload: Mapping[str, Any], clip: bool = True, sun: SunFn | None = None
+) -> ForecastResult:
     """Turn one Open-Meteo response into a power series for a plane.
 
     ``clip=False`` gives the raw series the self-learning correction works on.
+    With ``sun`` (and DNI in the response) every interval also gets its direct-light share.
     """
-    return ForecastResult(
-        [
-            Interval(start, end, plane_power(plane, gti, temp, wind, clip=clip))
-            for start, end, gti, temp, wind in parse_open_meteo(payload)
-        ]
-    )
+    intervals = []
+    for start, end, gti, temp, wind, dni in parse_open_meteo(payload):
+        share = 1.0
+        if sun is not None and dni is not None:
+            share = beam_share(plane, gti, dni, *sun(start + (end - start) / 2))
+        intervals.append(Interval(start, end, plane_power(plane, gti, temp, wind, clip=clip), share))
+    return ForecastResult(intervals)
 
 
 def combine(results: Iterable[ForecastResult], ac_limit_kw: float = 0.0) -> ForecastResult:
@@ -241,6 +270,16 @@ class ForecastResult:
         if best is None or best.watts <= 0:
             return 0.0, None
         return best.watts, best.start + (best.end - best.start) / 2
+
+    def beam_between(self, start: datetime, end: datetime) -> float:
+        """Energy-weighted direct-light share between two instants."""
+        weighted = total = 0.0
+        for item in self.intervals:
+            overlap = (min(item.end, end) - max(item.start, start)).total_seconds()
+            if overlap > 0 and item.watts > 0:
+                weighted += item.beam * item.watts * overlap
+                total += item.watts * overlap
+        return weighted / total if total > 0 else 0.0
 
     def window(self, start: datetime, end: datetime) -> list[Interval]:
         """Intervals that start within [start, end)."""

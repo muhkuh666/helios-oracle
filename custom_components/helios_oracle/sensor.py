@@ -21,7 +21,13 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import ATTR_FORECAST, ATTRIBUTION, SUBENTRY_PLANE
+from .const import (
+    ATTR_FORECAST,
+    ATTRIBUTION,
+    CONF_BATTERY_CAPACITY,
+    CONF_LOAD_SENSOR,
+    SUBENTRY_PLANE,
+)
 from .coordinator import HeliosOracleConfigEntry, HeliosOracleCoordinator
 from .entity import plane_device_info, site_device_info
 from .forecast import ForecastResult
@@ -145,10 +151,14 @@ async def async_setup_entry(
 ) -> None:
     """Set up total and per-plane sensors."""
     coordinator = entry.runtime_data
+    site_device = site_device_info(coordinator)
     async_add_entities(
-        HeliosOracleSensor(coordinator, description, None, site_device_info(coordinator))
-        for description in TOTAL_SENSORS
+        HeliosOracleSensor(coordinator, description, None, site_device) for description in TOTAL_SENSORS
     )
+    planning = [d for d in PLANNING_SENSORS if d.key != "battery_full_time"]
+    if coordinator.soc_sensor and float(coordinator.options[CONF_BATTERY_CAPACITY]) > 0:
+        planning += [d for d in PLANNING_SENSORS if d.key == "battery_full_time"]
+    async_add_entities(HeliosOracleSiteSensor(coordinator, d, site_device) for d in planning)
 
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_PLANE:
@@ -237,6 +247,8 @@ def _factor_attrs(coordinator: HeliosOracleCoordinator, subentry_id: str) -> dic
     learner = coordinator.learners[subentry_id]
     azimuth, elevation = coordinator.sun(dt_util.utcnow())
     return {
+        "direct_light_share": round(coordinator.beam_now(subentry_id) * 100.0),
+        "diffuse_factor": round(learner.diffuse_factor(dt_util.utcnow()) * 100.0, 1),
         "sun_azimuth": round(azimuth, 1),
         "sun_elevation": round(elevation, 1),
         "learning_active": coordinator.learning_enabled,
@@ -335,3 +347,125 @@ class HeliosOracleLearningSensor(CoordinatorEntity[HeliosOracleCoordinator], Sen
         if self.entity_description.attrs_fn is None:
             return None
         return self.entity_description.attrs_fn(self.coordinator, self._subentry_id)
+
+
+# ---------------------------------------------------------------- planning
+
+
+def _window_value(offset: int) -> Callable[[HeliosOracleCoordinator], datetime | None]:
+    def value(coordinator: HeliosOracleCoordinator) -> datetime | None:
+        window = coordinator.best_window(offset)
+        return None if window is None else window.start
+
+    return value
+
+
+def _window_attrs(offset: int) -> Callable[[HeliosOracleCoordinator], dict[str, Any]]:
+    def attrs(coordinator: HeliosOracleCoordinator) -> dict[str, Any]:
+        window = coordinator.best_window(offset)
+        if window is None:
+            return {}
+        return {
+            "end": window.end.isoformat(),
+            "pv_kwh": round(window.pv_wh / 1000.0, 2),
+            "surplus_kwh": round(window.surplus_wh / 1000.0, 2),
+            "load_learned": bool(coordinator.options.get(CONF_LOAD_SENSOR)),
+        }
+
+    return attrs
+
+
+def _surplus_value(coordinator: HeliosOracleCoordinator) -> StateType:
+    surplus = coordinator.surplus_remaining_today()
+    return None if surplus is None else _kwh(surplus)
+
+
+def _surplus_attrs(coordinator: HeliosOracleCoordinator) -> dict[str, Any]:
+    return {"load_profile_slots": coordinator.load_profile.learned_slots}
+
+
+def _battery_value(coordinator: HeliosOracleCoordinator) -> datetime | None:
+    plan = coordinator.battery_plan()
+    return None if plan is None else plan.full_at
+
+
+def _battery_attrs(coordinator: HeliosOracleCoordinator) -> dict[str, Any]:
+    plan = coordinator.battery_plan()
+    if plan is None:
+        return {}
+    hourly = [(t, soc) for t, soc in plan.soc_curve if t.minute == 0]
+    return {
+        "soc_forecast": [{"t": t.isoformat(), "soc": round(soc, 1)} for t, soc in hourly],
+        "soc_now": coordinator.soc_percent(),
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class HeliosOracleSiteDescription(SensorEntityDescription):
+    """Description for a planning sensor of the whole site."""
+
+    value_fn: Callable[[HeliosOracleCoordinator], StateType | datetime]
+    attrs_fn: Callable[[HeliosOracleCoordinator], dict[str, Any]] | None = None
+
+
+PLANNING_SENSORS: tuple[HeliosOracleSiteDescription, ...] = (
+    HeliosOracleSiteDescription(
+        key="best_window_today",
+        translation_key="best_window_today",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_window_value(0),
+        attrs_fn=_window_attrs(0),
+    ),
+    HeliosOracleSiteDescription(
+        key="best_window_tomorrow",
+        translation_key="best_window_tomorrow",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_window_value(1),
+        attrs_fn=_window_attrs(1),
+    ),
+    HeliosOracleSiteDescription(
+        key="surplus_today_remaining",
+        translation_key="surplus_today_remaining",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=_surplus_value,
+        attrs_fn=_surplus_attrs,
+    ),
+    HeliosOracleSiteDescription(
+        key="battery_full_time",
+        translation_key="battery_full_time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_battery_value,
+        attrs_fn=_battery_attrs,
+    ),
+)
+
+
+class HeliosOracleSiteSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorEntity):
+    """Planning value for the whole site (time window, surplus, battery)."""
+
+    entity_description: HeliosOracleSiteDescription
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"soc_forecast"})
+
+    def __init__(
+        self,
+        coordinator: HeliosOracleCoordinator,
+        description: HeliosOracleSiteDescription,
+        device_info: DeviceInfo,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_total_{description.key}"
+        self._attr_device_info = device_info
+
+    @property
+    def native_value(self) -> StateType | datetime:
+        return self.entity_description.value_fn(self.coordinator)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None:
+            return None
+        return self.entity_description.attrs_fn(self.coordinator)

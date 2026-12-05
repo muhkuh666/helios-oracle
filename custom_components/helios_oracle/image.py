@@ -75,5 +75,6 @@ class HeliosOracleSkyMap(CoordinatorEntity[HeliosOracleCoordinator], ImageEntity
             now=now,
             tz=dt_util.get_default_time_zone(),
             lang=self.hass.config.language or "en",
+            diffuse_factor=learner.diffuse_factor(now),
         )
         return svg.encode("utf-8")

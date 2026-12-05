@@ -1,4 +1,4 @@
-"""Render the learned sky map of a plane as SVG.
+"""Render the learned sky map (direct sunlight) of a plane as SVG.
 
 Pure Python (no Home Assistant imports). View from above: zenith in the
 centre, horizon on the outer ring, north up, east right.
@@ -41,6 +41,7 @@ TEXTS = {
         "plane": "Ausrichtung",
         "less": "weniger",
         "more": "mehr als Prognose",
+        "diffuse": "Diffuslicht",
     },
     "en": {
         "dirs": ["N", "NE", "E", "SE", "S", "SW", "W", "NW"],
@@ -53,6 +54,7 @@ TEXTS = {
         "plane": "Orientation",
         "less": "less",
         "more": "more than forecast",
+        "diffuse": "diffuse light",
     },
 }
 
@@ -119,6 +121,7 @@ def render_sky_map(
     now: datetime,
     tz: tzinfo,
     lang: str = "de",
+    diffuse_factor: float | None = None,
 ) -> str:
     """SVG of the learned correction factors for one plane."""
     t = TEXTS.get(lang[:2], TEXTS["en"])
@@ -192,9 +195,11 @@ def render_sky_map(
     y0 = 2 * CY + 28
     parts.append(f'<text x="32" y="{y0}" fill="{TEXT}" font-size="22" font-weight="700">{escape(name)}</text>')
     parts.append(
-        f'<text x="32" y="{y0 + 24}" fill="{MUTED}" font-size="13">'
+        f'<text x="32" y="{y0 + 24}" fill="{MUTED}" font-size="12">'
         f'{t["plane"]} {plane_azimuth:g}° / {plane_tilt:g}° · {samples} {t["samples"]} · '
-        f'{t["updated"]} {local_now:%d.%m. %H:%M}</text>'
+        f'{t["updated"]} {local_now:%d.%m. %H:%M}'
+        + (f' · {t["diffuse"]} {diffuse_factor * 100:.0f} %' if diffuse_factor is not None else "")
+        + "</text>"
     )
     lx, ly, lw = 32, y0 + 48, 260
     parts.append('<defs><linearGradient id="lg" x1="0" x2="1">')

@@ -13,7 +13,7 @@ ATTRIBUTION: Final = "Weather data by Open-Meteo.com (CC BY 4.0)"
 
 API_URL: Final = "https://api.open-meteo.com/v1/forecast"
 CUSTOMER_API_URL: Final = "https://customer-api.open-meteo.com/v1/forecast"
-API_VARIABLES: Final = ("global_tilted_irradiance", "temperature_2m", "wind_speed_10m")
+API_VARIABLES: Final = ("global_tilted_irradiance", "direct_normal_irradiance", "temperature_2m", "wind_speed_10m")
 
 SUBENTRY_PLANE: Final = "plane"
 
@@ -48,6 +48,13 @@ CONF_AC_LIMIT: Final = "ac_limit_kw"
 CONF_API_KEY: Final = "api_key"
 CONF_LEARNING: Final = "learning"
 CONF_HALF_LIFE: Final = "half_life_days"
+CONF_BATTERY_SOC: Final = "battery_soc_sensor"
+CONF_BATTERY_CAPACITY: Final = "battery_capacity_kwh"
+CONF_BATTERY_POWER: Final = "battery_max_power_kw"
+CONF_SOC_FULL: Final = "soc_full_percent"
+CONF_LOAD_SENSOR: Final = "load_sensor"
+CONF_BASE_LOAD: Final = "base_load_w"
+CONF_WINDOW_HOURS: Final = "window_hours"
 
 MODELS: Final = [
     "best_match",
@@ -70,6 +77,11 @@ DEFAULT_OPTIONS: Final = {
     CONF_AC_LIMIT: 0.0,
     CONF_LEARNING: True,
     CONF_HALF_LIFE: 30,
+    CONF_BATTERY_CAPACITY: 0.0,
+    CONF_BATTERY_POWER: 0.0,
+    CONF_SOC_FULL: 98,
+    CONF_BASE_LOAD: 300,
+    CONF_WINDOW_HOURS: 2.0,
 }
 
 STORAGE_VERSION: Final = 1

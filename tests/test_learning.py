@@ -67,7 +67,7 @@ class LearnerTest(unittest.TestCase):
 
     def test_prior_keeps_few_samples_close_to_one(self) -> None:
         learner = learning.PlaneLearner(kwp=5)
-        learner.add_sample(180, 40, 300, 150, NOW)
+        learner.add_sample(180, 40, 100, 50, NOW)
         self.assertGreater(learner.factor(180, 40, NOW), 0.85)
 
     def test_outlier_cap(self) -> None:

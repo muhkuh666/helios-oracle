@@ -74,6 +74,28 @@
           "learning": "Correct the forecast with what was learned from planes that have an actual power sensor",
           "half_life_days": "After this many days, old observations count only half – shorter adapts faster to seasons, longer is steadier"
         }
+      },
+      "energy": {
+        "title": "Battery & household",
+        "description": "Optional. Used for \"Battery full at\", the best time window and the surplus forecast – and to pause learning while a full battery may curtail the inverter.",
+        "data": {
+          "battery_soc_sensor": "Battery state of charge (sensor)",
+          "battery_capacity_kwh": "Usable battery capacity",
+          "battery_max_power_kw": "Max. charge/discharge power",
+          "soc_full_percent": "Battery counts as full from",
+          "load_sensor": "Household load (sensor)",
+          "base_load_w": "Base load",
+          "window_hours": "Length of the best time window"
+        },
+        "data_description": {
+          "battery_soc_sensor": "State of charge in %. While it is at or above the \"full\" value, no learning (the inverter may be curtailing)",
+          "battery_capacity_kwh": "0 = no battery forecast",
+          "battery_max_power_kw": "0 = unlimited",
+          "soc_full_percent": "Many batteries stop at 95–100 %",
+          "load_sensor": "Current consumption of the house in W or kW – a typical day profile is learned from it",
+          "base_load_w": "Used until the load profile has been learned, or without a load sensor",
+          "window_hours": "e.g. 2 h for dishwasher or washing machine"
+        }
       }
     }
   },
@@ -208,6 +230,18 @@
       },
       "learning_samples": {
         "name": "Learning samples"
+      },
+      "best_window_today": {
+        "name": "Best time window today"
+      },
+      "best_window_tomorrow": {
+        "name": "Best time window tomorrow"
+      },
+      "surplus_today_remaining": {
+        "name": "Surplus remaining today"
+      },
+      "battery_full_time": {
+        "name": "Battery full at"
       }
     },
     "button": {

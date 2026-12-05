@@ -36,10 +36,10 @@ jobs:
           cd custom_components/helios_oracle && zip -r ../../helios_oracle.zip . && cd ../..
           cat > notes.md <<NOTES
           ## 🇬🇧 Helios Oracle ${TAG}
-          PV forecast for Home Assistant based on Open-Meteo – any number of planes, self-learning from actual production, energy dashboard support.
+          PV forecast for Home Assistant based on Open-Meteo – any number of planes, self-learning from actual production (direct/diffuse), battery & time-window planning, energy dashboard support.
 
           ## 🇩🇪 Helios Oracle ${TAG}
-          PV-Prognose für Home Assistant auf Basis von Open-Meteo – beliebig viele Flächen, selbstlernend aus der Ist-Leistung, Energie-Dashboard-Unterstützung.
+          PV-Prognose für Home Assistant auf Basis von Open-Meteo – beliebig viele Flächen, selbstlernend aus der Ist-Leistung (direkt/diffus), Batterie- & Zeitfenster-Planung, Energie-Dashboard-Unterstützung.
 
           ---
           ☕ Like it? / Gefällt's dir? → [Buy Me a Coffee](https://buymeacoffee.com/muhkuh666)
