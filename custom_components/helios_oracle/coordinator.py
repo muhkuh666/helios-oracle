@@ -25,6 +25,8 @@ from .const import (
     CLIP_MARGIN,
     CONF_AC_LIMIT,
     CONF_ACTUAL_SENSOR,
+    CONF_BAND,
+    CONF_SNOW,
     CONF_API_KEY,
     CONF_BASE_LOAD,
     CONF_BATTERY_CAPACITY,
@@ -39,17 +41,33 @@ from .const import (
     CONF_MODEL,
     CONF_UPDATE_INTERVAL,
     CUSTOMER_API_URL,
+    CUSTOMER_ENSEMBLE_URL,
     DEFAULT_OPTIONS,
     DOMAIN,
+    ENSEMBLE_MAX_AGE,
+    ENSEMBLE_MODELS,
+    ENSEMBLE_URL,
+    HOURLY_EXTRA,
     LOGGER,
     MIN_COVERAGE,
     MIN_POWER_SHARE,
     SAVE_DELAY,
+    SNOW_FACTOR,
     STALE_AFTER,
     STORAGE_VERSION,
     SUBENTRY_PLANE,
 )
-from .forecast import ForecastResult, Interval, PlaneConfig, apply_correction, build_series, combine, sun_position
+from .forecast import (
+    ForecastResult,
+    Interval,
+    PlaneConfig,
+    apply_band,
+    apply_correction,
+    build_series,
+    combine,
+    ensemble_ratios,
+    sun_position,
+)
 from .learning import SLOT, PlaneLearner, PowerIntegrator, slot_floor
 from .planner import BatteryPlan, LoadProfile, Window, best_window, simulate_battery, surplus_between
 
@@ -71,6 +89,8 @@ class HeliosOracleData:
     raw: dict[str, ForecastResult]  # physical model only, unclipped
     fetched_at: datetime
     model: str
+    low: ForecastResult | None = None  # pessimistic (P10) total
+    high: ForecastResult | None = None  # optimistic (P90) total
 
 
 def storage_key(entry_id: str) -> str:
@@ -111,6 +131,9 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         self._curtailed: set[datetime] = set()
         self.load_profile = LoadProfile()
         self._load_integrator: PowerIntegrator | None = None
+        self._ensemble: dict[datetime, tuple[float, float]] = {}
+        self._ensemble_at: datetime | None = None
+        self._ensemble_model: str | None = None
 
     # ------------------------------------------------------------------ setup
 
@@ -194,8 +217,9 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         planes = self.planes
         try:
             payloads = await asyncio.gather(*(self._fetch(plane) for plane in planes.values()))
+            snow = SNOW_FACTOR if self.options[CONF_SNOW] else None
             raw = {
-                subentry_id: build_series(plane, payload, clip=False, sun=self.sun)
+                subentry_id: build_series(plane, payload, clip=False, sun=self.sun, snow_factor=snow)
                 for (subentry_id, plane), payload in zip(planes.items(), payloads, strict=True)
             }
         except (aiohttp.ClientError, TimeoutError, OpenMeteoError, ValueError) as err:
@@ -205,13 +229,59 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
             raise UpdateFailed(f"Error fetching Open-Meteo data: {err}") from err
 
         total, corrected = self._apply_learning(raw)
-        return HeliosOracleData(
+        data = HeliosOracleData(
             total=total,
             planes=corrected,
             raw=raw,
             fetched_at=dt_util.utcnow(),
             model=self.options[CONF_MODEL],
         )
+        if self.options[CONF_BAND]:
+            await self._async_update_ensemble()
+            self._apply_band(data)
+        return data
+
+    async def _async_update_ensemble(self) -> None:
+        """Ensemble spread of the global radiation (one request per site, cached)."""
+        now = dt_util.utcnow()
+        if self._ensemble_at is not None and now - self._ensemble_at < ENSEMBLE_MAX_AGE:
+            return
+        params: dict[str, str] = {
+            "latitude": f"{self.config_entry.data[CONF_LATITUDE]:.4f}",
+            "longitude": f"{self.config_entry.data[CONF_LONGITUDE]:.4f}",
+            "hourly": "shortwave_radiation",
+            "forecast_days": str(min(int(self.options[CONF_FORECAST_DAYS]), 7)),
+            "timezone": self.hass.config.time_zone,
+            "timeformat": "unixtime",
+        }
+        url = ENSEMBLE_URL
+        if api_key := self.options.get(CONF_API_KEY):
+            params["apikey"] = api_key
+            url = CUSTOMER_ENSEMBLE_URL
+        models = [self._ensemble_model] if self._ensemble_model else list(ENSEMBLE_MODELS)
+        for model in models:
+            try:
+                async with self._session.get(
+                    url, params={**params, "models": model}, timeout=aiohttp.ClientTimeout(total=30)
+                ) as resp:
+                    data = await resp.json(content_type=None)
+                if resp.status != 200 or data.get("error"):
+                    LOGGER.debug("Ensemble model %s refused: %s", model, data.get("reason"))
+                    continue
+            except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                LOGGER.debug("Ensemble request failed: %s", err)
+                return  # keep the previous band
+            ratios = ensemble_ratios(data)
+            if ratios:
+                self._ensemble, self._ensemble_at, self._ensemble_model = ratios, now, model
+                return
+        LOGGER.debug("No usable ensemble data – forecast band unavailable")
+
+    def _apply_band(self, data: HeliosOracleData) -> None:
+        if not self._ensemble:
+            data.low = data.high = None
+            return
+        data.low, data.high = apply_band(data.total, self._ensemble, float(self.options[CONF_AC_LIMIT]) * 1000.0)
 
     async def _fetch(self, plane: PlaneConfig) -> dict[str, Any]:
         variables = ",".join(API_VARIABLES)
@@ -221,7 +291,7 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
             "tilt": f"{plane.tilt:g}",
             "azimuth": f"{plane.open_meteo_azimuth:g}",
             "minutely_15": variables,
-            "hourly": variables,
+            "hourly": ",".join((*API_VARIABLES, *HOURLY_EXTRA)),
             "forecast_days": str(int(self.options[CONF_FORECAST_DAYS])),
             "models": self.options[CONF_MODEL],
             "timezone": self.hass.config.time_zone,
@@ -311,6 +381,9 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         # Battery full → the inverter may have curtailed: says nothing about the plane.
         if slot_start in self._curtailed:
             return True
+        # Snow on the modules says nothing about shading.
+        if raw.snow_between(slot_start, slot_end):
+            return True
         # Clipped slots say nothing about the plane – clipping is modelled anyway.
         if plane.inverter_kw > 0 and max(raw_w, actual_w) >= CLIP_MARGIN * plane.inverter_kw * 1000.0:
             return True
@@ -349,6 +422,8 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
             return
         if changed:
             self.data.total, self.data.planes = self._apply_learning(self.data.raw)
+            if self.options[CONF_BAND]:
+                self._apply_band(self.data)
             self._store.async_delay_save(self._data_to_save, SAVE_DELAY)
         self.async_update_listeners()
 
@@ -359,6 +434,8 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         learner.reset()
         if self.data is not None:
             self.data.total, self.data.planes = self._apply_learning(self.data.raw)
+            if self.options[CONF_BAND]:
+                self._apply_band(self.data)
         self._store.async_delay_save(self._data_to_save, 1)
         self.async_update_listeners()
 

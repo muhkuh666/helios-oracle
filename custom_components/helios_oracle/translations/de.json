@@ -63,7 +63,9 @@
           "ac_limit_kw": "Gesamt-AC-Grenze",
           "api_key": "Open-Meteo API-Key (optional)",
           "learning": "Selbstlernen",
-          "half_life_days": "Lern-Halbwertszeit"
+          "half_life_days": "Lern-Halbwertszeit",
+          "forecast_band": "Prognose-Bandbreite (pessimistisch / optimistisch)",
+          "snow_detection": "Schnee-Erkennung"
         },
         "data_description": {
           "model": "Welches Open-Meteo-Modell die Strahlung liefert",
@@ -72,7 +74,9 @@
           "ac_limit_kw": "Begrenzt die Summe aller Flächen, 0 = keine Begrenzung",
           "api_key": "Nur für einen kostenpflichtigen/kommerziellen Open-Meteo-Tarif",
           "learning": "Prognose mit dem korrigieren, was aus Flächen mit Ist-Leistungssensor gelernt wurde",
-          "half_life_days": "Nach so vielen Tagen zählen alte Beobachtungen nur noch halb – kürzer passt sich schneller an Jahreszeiten an, länger ist ruhiger"
+          "half_life_days": "Nach so vielen Tagen zählen alte Beobachtungen nur noch halb – kürzer passt sich schneller an Jahreszeiten an, länger ist ruhiger",
+          "forecast_band": "Ein zusätzlicher Abruf beim Open-Meteo-Ensemble: wie weit die Wettermodelle auseinanderliegen (P10 / P90)",
+          "snow_detection": "Bei Schnee und Frost wird die Prognose abgesenkt und das Lernen pausiert"
         }
       },
       "energy": {
@@ -242,6 +246,18 @@
       },
       "battery_full_time": {
         "name": "Batterie voll um"
+      },
+      "energy_today_low": {
+        "name": "Energie heute (pessimistisch)"
+      },
+      "energy_today_high": {
+        "name": "Energie heute (optimistisch)"
+      },
+      "energy_tomorrow_low": {
+        "name": "Energie morgen (pessimistisch)"
+      },
+      "energy_tomorrow_high": {
+        "name": "Energie morgen (optimistisch)"
       }
     },
     "button": {

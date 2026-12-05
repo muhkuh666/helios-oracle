@@ -63,7 +63,9 @@
           "ac_limit_kw": "Total AC limit",
           "api_key": "Open-Meteo API key (optional)",
           "learning": "Self-learning",
-          "half_life_days": "Learning half-life"
+          "half_life_days": "Learning half-life",
+          "forecast_band": "Forecast range (pessimistic / optimistic)",
+          "snow_detection": "Snow detection"
         },
         "data_description": {
           "model": "Which Open-Meteo model supplies the irradiance",
@@ -72,7 +74,9 @@
           "ac_limit_kw": "Clips the summed power of all planes, 0 = no limit",
           "api_key": "Only for a paid/commercial Open-Meteo plan",
           "learning": "Correct the forecast with what was learned from planes that have an actual power sensor",
-          "half_life_days": "After this many days, old observations count only half – shorter adapts faster to seasons, longer is steadier"
+          "half_life_days": "After this many days, old observations count only half – shorter adapts faster to seasons, longer is steadier",
+          "forecast_band": "One extra request to the Open-Meteo ensemble: how far the weather models disagree (P10 / P90)",
+          "snow_detection": "With snow on the ground and frost, the forecast is lowered and learning pauses"
         }
       },
       "energy": {
@@ -242,6 +246,18 @@
       },
       "battery_full_time": {
         "name": "Battery full at"
+      },
+      "energy_today_low": {
+        "name": "Energy today (pessimistic)"
+      },
+      "energy_today_high": {
+        "name": "Energy today (optimistic)"
+      },
+      "energy_tomorrow_low": {
+        "name": "Energy tomorrow (pessimistic)"
+      },
+      "energy_tomorrow_high": {
+        "name": "Energy tomorrow (optimistic)"
       }
     },
     "button": {

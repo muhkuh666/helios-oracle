@@ -13,6 +13,13 @@ ATTRIBUTION: Final = "Weather data by Open-Meteo.com (CC BY 4.0)"
 
 API_URL: Final = "https://api.open-meteo.com/v1/forecast"
 CUSTOMER_API_URL: Final = "https://customer-api.open-meteo.com/v1/forecast"
+ENSEMBLE_URL: Final = "https://ensemble-api.open-meteo.com/v1/ensemble"
+CUSTOMER_ENSEMBLE_URL: Final = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
+# Tried in this order: the documented name first, then the older one.
+ENSEMBLE_MODELS: Final = ("dwd_icon_seamless_eps", "icon_seamless")
+ENSEMBLE_MAX_AGE: Final = timedelta(hours=2)
+HOURLY_EXTRA: Final = ("snow_depth",)
+SNOW_FACTOR: Final = 0.15  # output while snow covers the modules
 API_VARIABLES: Final = ("global_tilted_irradiance", "direct_normal_irradiance", "temperature_2m", "wind_speed_10m")
 
 SUBENTRY_PLANE: Final = "plane"
@@ -55,6 +62,8 @@ CONF_SOC_FULL: Final = "soc_full_percent"
 CONF_LOAD_SENSOR: Final = "load_sensor"
 CONF_BASE_LOAD: Final = "base_load_w"
 CONF_WINDOW_HOURS: Final = "window_hours"
+CONF_BAND: Final = "forecast_band"
+CONF_SNOW: Final = "snow_detection"
 
 MODELS: Final = [
     "best_match",
@@ -82,6 +91,8 @@ DEFAULT_OPTIONS: Final = {
     CONF_SOC_FULL: 98,
     CONF_BASE_LOAD: 300,
     CONF_WINDOW_HOURS: 2.0,
+    CONF_BAND: True,
+    CONF_SNOW: True,
 }
 
 STORAGE_VERSION: Final = 1

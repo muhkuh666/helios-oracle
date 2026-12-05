@@ -45,6 +45,7 @@ from .const import (
     CONF_ACTUAL_SENSOR,
     CONF_API_KEY,
     CONF_AZIMUTH,
+    CONF_BAND,
     CONF_BASE_LOAD,
     CONF_BATTERY_CAPACITY,
     CONF_BATTERY_POWER,
@@ -59,6 +60,7 @@ from .const import (
     CONF_LOCATION,
     CONF_LOSSES,
     CONF_MODEL,
+    CONF_SNOW,
     CONF_SOC_FULL,
     CONF_TEMP_COEFF,
     CONF_TILT,
@@ -112,6 +114,8 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Required(CONF_AC_LIMIT): _number(0, 1000, 0.01, "kW"),
         vol.Required(CONF_LEARNING): BooleanSelector(),
         vol.Required(CONF_HALF_LIFE): _number(7, 180, 1, "d"),
+        vol.Required(CONF_BAND): BooleanSelector(),
+        vol.Required(CONF_SNOW): BooleanSelector(),
         vol.Optional(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
     }
 )
@@ -169,6 +173,8 @@ def _clean_options(user_input: Mapping[str, Any]) -> dict[str, Any]:
         CONF_AC_LIMIT: float(user_input[CONF_AC_LIMIT]),
         CONF_LEARNING: bool(user_input[CONF_LEARNING]),
         CONF_HALF_LIFE: int(user_input[CONF_HALF_LIFE]),
+        CONF_BAND: bool(user_input[CONF_BAND]),
+        CONF_SNOW: bool(user_input[CONF_SNOW]),
     }
     if api_key := str(user_input.get(CONF_API_KEY) or "").strip():
         options[CONF_API_KEY] = api_key

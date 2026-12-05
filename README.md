@@ -27,6 +27,8 @@
 - Sensors for the whole site *and* per plane; full forecast series as attribute (`forecast`) for cards
 - Keeps the last forecast for up to 6 h if Open-Meteo is unreachable
 - 🧠 **Self-learning** – link the actual power sensor of a plane and Helios Oracle learns shading, soiling and model bias by sun position (see below)
+- 📊 **Forecast range** – pessimistic / optimistic (P10 / P90) from the Open-Meteo ensemble, as sensors and in the `forecast` attribute (`lo` / `hi`)
+- ❄️ **Snow detection** – with snow on the ground and frost the forecast is lowered and learning pauses
 - 🔋 **Planning** – *Battery full at*, *best time window* today/tomorrow (for dishwasher, washing machine, …) and *surplus remaining today*, using a learned household load profile
 
 ### Installation
@@ -91,6 +93,8 @@ Sensors: **Battery full at** (attribute `soc_forecast`), **Best time window toda
 - Sensoren für die Gesamtanlage *und* jede Fläche; komplette Prognosekurve als Attribut (`forecast`) für Karten
 - Behält die letzte Prognose bis zu 6 h, falls Open-Meteo nicht erreichbar ist
 - 🧠 **Selbstlernend** – verknüpfe den Ist-Leistungssensor einer Fläche, und Helios Oracle lernt Verschattung, Verschmutzung und Modellabweichungen nach Sonnenstand (siehe unten)
+- 📊 **Prognose-Bandbreite** – pessimistisch / optimistisch (P10 / P90) aus dem Open-Meteo-Ensemble, als Sensoren und im Attribut `forecast` (`lo` / `hi`)
+- ❄️ **Schnee-Erkennung** – bei Schnee und Frost wird die Prognose abgesenkt und das Lernen pausiert
 - 🔋 **Planung** – *Batterie voll um*, *bestes Zeitfenster* heute/morgen (für Spül-, Waschmaschine …) und *Überschuss heute verbleibend*, mit gelerntem Verbrauchsprofil des Hauses
 
 ### Installation
@@ -146,13 +150,16 @@ Sensoren: **Batterie voll um** (Attribut `soc_forecast`), **Bestes Zeitfenster h
 forecast:
   - t: "2026-12-04T10:00:00+00:00"   # interval start (UTC)
     w: 1840                          # mean power in W
+    lo: 950                          # pessimistic (P10), with forecast range on
+    hi: 2310                         # optimistic (P90)
 ```
+
+The sensor *Surplus remaining today* also carries `load_profile`: 96 values (W), the typical household load per 15-minute slot – used by the [Helios Oracle Card](https://github.com/muhkuh666/helios-oracle-card).
 
 ## Roadmap
 - [x] Self-learning correction from actual production / Selbstlernende Korrektur aus Ist-Werten (0.2.0)
 - [x] Direct/diffuse split, curtailment pause, battery & time-window planning / Direkt-/Diffus-Trennung, Abregelungspause, Batterie- & Zeitfenster-Planung (0.4.0)
-- [ ] Forecast range P10/P50/P90 / Prognose-Bandbreite
-- [ ] Snow detection / Schnee-Erkennung
+- [x] Forecast range P10/P90, snow detection / Prognose-Bandbreite, Schnee-Erkennung (0.5.0)
 - [ ] Model ensemble / Modell-Ensemble
 - [ ] Matching dashboard card / Passende Dashboard-Karte
 

@@ -24,6 +24,8 @@ from homeassistant.util import dt as dt_util
 from .const import (
     ATTR_FORECAST,
     ATTRIBUTION,
+    CONF_BAND,
+    CONF_BASE_LOAD,
     CONF_BATTERY_CAPACITY,
     CONF_LOAD_SENSOR,
     SUBENTRY_PLANE,
@@ -158,6 +160,8 @@ async def async_setup_entry(
     planning = [d for d in PLANNING_SENSORS if d.key != "battery_full_time"]
     if coordinator.soc_sensor and float(coordinator.options[CONF_BATTERY_CAPACITY]) > 0:
         planning += [d for d in PLANNING_SENSORS if d.key == "battery_full_time"]
+    if coordinator.options[CONF_BAND]:
+        planning += list(BAND_SENSORS)
     async_add_entities(HeliosOracleSiteSensor(coordinator, d, site_device) for d in planning)
 
     for subentry_id, subentry in entry.subentries.items():
@@ -219,11 +223,22 @@ class HeliosOracleSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorEntit
         now = dt_util.utcnow()
         start = _day_bounds(now, 0)[0]
         end = _day_bounds(now, SERIES_DAYS - 1)[1]
+        data = self.coordinator.data
+        band = self._subentry_id is None and data.low is not None and data.high is not None
+        low = {i.start: i.watts for i in data.low.intervals} if band else {}
+        high = {i.start: i.watts for i in data.high.intervals} if band else {}
+        points = []
+        for item in result.window(start, end):
+            point: dict[str, Any] = {"t": item.start.isoformat(), "w": round(item.watts)}
+            if band and item.start in low:
+                point["lo"] = round(low[item.start])
+                point["hi"] = round(high[item.start])
+            points.append(point)
         return {
-            ATTR_FORECAST: [
-                {"t": item.start.isoformat(), "w": round(item.watts)} for item in result.window(start, end)
-            ],
-            "fetched_at": self.coordinator.data.fetched_at.isoformat(),
+            ATTR_FORECAST: points,
+            "fetched_at": data.fetched_at.isoformat(),
+            "snow_today": result.snow_between(*_day_bounds(now, 0)),
+            "snow_tomorrow": result.snow_between(*_day_bounds(now, 1)),
         }
 
 
@@ -381,7 +396,23 @@ def _surplus_value(coordinator: HeliosOracleCoordinator) -> StateType:
 
 
 def _surplus_attrs(coordinator: HeliosOracleCoordinator) -> dict[str, Any]:
-    return {"load_profile_slots": coordinator.load_profile.learned_slots}
+    base = float(coordinator.options[CONF_BASE_LOAD])
+    return {
+        "load_profile_slots": coordinator.load_profile.learned_slots,
+        # typical household load per local 15-min slot of the day (W), base load where not learned yet
+        "load_profile": [round(coordinator.load_profile.value(slot, base)) for slot in range(96)],
+    }
+
+
+def _band_value(offset: int, high: bool) -> Callable[[HeliosOracleCoordinator], StateType]:
+    def value(coordinator: HeliosOracleCoordinator) -> StateType:
+        data = coordinator.data
+        series = None if data is None else (data.high if high else data.low)
+        if series is None:
+            return None
+        return _kwh(series.energy_between(*_day_bounds(dt_util.utcnow(), offset)))
+
+    return value
 
 
 def _battery_value(coordinator: HeliosOracleCoordinator) -> datetime | None:
@@ -442,12 +473,31 @@ PLANNING_SENSORS: tuple[HeliosOracleSiteDescription, ...] = (
 )
 
 
+def _band(key: str, offset: int, high: bool) -> HeliosOracleSiteDescription:
+    return HeliosOracleSiteDescription(
+        key=key,
+        translation_key=key,
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value_fn=_band_value(offset, high),
+    )
+
+
+BAND_SENSORS: tuple[HeliosOracleSiteDescription, ...] = (
+    _band("energy_today_low", 0, False),
+    _band("energy_today_high", 0, True),
+    _band("energy_tomorrow_low", 1, False),
+    _band("energy_tomorrow_high", 1, True),
+)
+
+
 class HeliosOracleSiteSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorEntity):
     """Planning value for the whole site (time window, surplus, battery)."""
 
     entity_description: HeliosOracleSiteDescription
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"soc_forecast"})
+    _unrecorded_attributes = frozenset({"soc_forecast", "load_profile"})
 
     def __init__(
         self,

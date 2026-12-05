@@ -62,6 +62,7 @@ class Interval:
     end: datetime
     watts: float
     beam: float = 1.0  # share of direct (beam) light in the plane's irradiance, 0..1
+    snow: bool = False  # snow on the ground (modules possibly covered) → no learning
 
 
 def plane_power(
@@ -130,16 +131,31 @@ def apply_correction(
                 item.end,
                 max(clip_power(plane, item.watts * (factor_fn(item) if factor_fn and item.watts > 0 else 1.0)), 0.0),
                 item.beam,
+                item.snow,
             )
             for item in raw.intervals
         ]
     )
 
 
-Row = tuple[datetime, datetime, float | None, float | None, float | None, float | None]
+Row = tuple[datetime, datetime, float | None, float | None, float | None, float | None, float | None]
+# start, end, gti, temperature, wind, dni, snow depth (m)
+
+SNOW_PRESENT = 0.01  # m of snow on the ground: pause learning
+SNOW_COVER = 0.02  # m of snow and frost: modules assumed (partly) covered
 
 
-def _rows_from_block(block: Mapping[str, Any], step: timedelta) -> list[Row]:
+def _hourly_snow(payload: Mapping[str, Any]) -> dict[int, float]:
+    """Snow depth per hour (key = unix time of the hour's end)."""
+    hourly = payload.get("hourly") or {}
+    return {
+        int(stamp): float(depth)
+        for stamp, depth in zip(hourly.get("time") or [], hourly.get("snow_depth") or [], strict=False)
+        if depth is not None
+    }
+
+
+def _rows_from_block(block: Mapping[str, Any], step: timedelta, snow: Mapping[int, float] | None = None) -> list[Row]:
     times = block.get("time") or []
     count = len(times)
 
@@ -155,7 +171,11 @@ def _rows_from_block(block: Mapping[str, Any], step: timedelta) -> list[Row]:
     for i, stamp in enumerate(times):
         # Open-Meteo radiation values are means over the *preceding* step.
         end = datetime.fromtimestamp(int(stamp), tz=timezone.utc)
-        rows.append((end - step, end, gti[i], temp[i], wind[i], dni[i]))
+        depth = None
+        if snow:
+            hour_end = int(stamp) + (-int(stamp)) % 3600  # value of the hour this step belongs to
+            depth = snow.get(hour_end)
+        rows.append((end - step, end, gti[i], temp[i], wind[i], dni[i], depth))
     return rows
 
 
@@ -171,7 +191,7 @@ def parse_open_meteo(payload: Mapping[str, Any]) -> list[Row]:
         values = block.get("global_tilted_irradiance") or []
         if not any(v is not None for v in values):
             continue
-        return _rows_from_block(block, step)
+        return _rows_from_block(block, step, _hourly_snow(payload))
     raise ValueError("Open-Meteo response contains no global_tilted_irradiance data")
 
 
@@ -195,20 +215,76 @@ SunFn = Callable[[datetime], tuple[float, float]]
 
 
 def build_series(
-    plane: PlaneConfig, payload: Mapping[str, Any], clip: bool = True, sun: SunFn | None = None
+    plane: PlaneConfig,
+    payload: Mapping[str, Any],
+    clip: bool = True,
+    sun: SunFn | None = None,
+    snow_factor: float | None = None,
 ) -> ForecastResult:
     """Turn one Open-Meteo response into a power series for a plane.
 
     ``clip=False`` gives the raw series the self-learning correction works on.
     With ``sun`` (and DNI in the response) every interval also gets its direct-light share.
+    With ``snow_factor`` the output is scaled down while snow probably covers the modules.
     """
     intervals = []
-    for start, end, gti, temp, wind, dni in parse_open_meteo(payload):
+    for start, end, gti, temp, wind, dni, depth in parse_open_meteo(payload):
         share = 1.0
         if sun is not None and dni is not None:
             share = beam_share(plane, gti, dni, *sun(start + (end - start) / 2))
-        intervals.append(Interval(start, end, plane_power(plane, gti, temp, wind, clip=clip), share))
+        watts = plane_power(plane, gti, temp, wind, clip=clip)
+        if snow_factor is not None and depth is not None and depth >= SNOW_COVER and (temp if temp is not None else 0.0) <= 1.0:
+            watts *= snow_factor
+        intervals.append(Interval(start, end, watts, share, depth is not None and depth >= SNOW_PRESENT))
     return ForecastResult(intervals)
+
+
+def _percentile(values: list[float], q: float) -> float:
+    ordered = sorted(values)
+    pos = (len(ordered) - 1) * q
+    low = int(pos)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (pos - low)
+
+
+def ensemble_ratios(payload: Mapping[str, Any], variable: str = "shortwave_radiation") -> dict[datetime, tuple[float, float]]:
+    """P10/mean and P90/mean of the ensemble per hour (key = start of the hour, UTC).
+
+    Members come as ``variable`` and ``variable_memberNN``; hours with almost no light are left out.
+    """
+    hourly = payload.get("hourly") or {}
+    columns = [v for k, v in hourly.items() if k == variable or k.startswith(f"{variable}_member")]
+    ratios: dict[datetime, tuple[float, float]] = {}
+    if len(columns) < 3:
+        return ratios
+    for i, stamp in enumerate(hourly.get("time") or []):
+        values = [float(col[i]) for col in columns if i < len(col) and col[i] is not None]
+        if len(values) < 3:
+            continue
+        mean = sum(values) / len(values)
+        if mean < 10.0:
+            continue
+        start = datetime.fromtimestamp(int(stamp), tz=timezone.utc) - timedelta(hours=1)
+        ratios[start] = (
+            min(max(_percentile(values, 0.1) / mean, 0.0), 1.0),
+            min(max(_percentile(values, 0.9) / mean, 1.0), 3.0),
+        )
+    return ratios
+
+
+def apply_band(
+    series: ForecastResult, ratios: Mapping[datetime, tuple[float, float]], limit_w: float = 0.0
+) -> tuple[ForecastResult, ForecastResult]:
+    """Pessimistic (P10) and optimistic (P90) versions of a series."""
+    low, high = [], []
+    for item in series.intervals:
+        lo, hi = ratios.get(item.start.replace(minute=0, second=0, microsecond=0), (1.0, 1.0))
+        top = item.watts * hi
+        if limit_w > 0:
+            top = min(top, limit_w)
+        low.append(Interval(item.start, item.end, item.watts * lo, item.beam, item.snow))
+        high.append(Interval(item.start, item.end, max(top, item.watts), item.beam, item.snow))
+    return ForecastResult(low), ForecastResult(high)
 
 
 def combine(results: Iterable[ForecastResult], ac_limit_kw: float = 0.0) -> ForecastResult:
@@ -280,6 +356,9 @@ class ForecastResult:
                 weighted += item.beam * item.watts * overlap
                 total += item.watts * overlap
         return weighted / total if total > 0 else 0.0
+
+    def snow_between(self, start: datetime, end: datetime) -> bool:
+        return any(item.snow for item in self.intervals if item.end > start and item.start < end)
 
     def window(self, start: datetime, end: datetime) -> list[Interval]:
         """Intervals that start within [start, end)."""
