@@ -62,6 +62,7 @@ from .const import (
     CONF_MODEL,
     CONF_SNOW,
     CONF_SOC_FULL,
+    CONF_SOC_MIN,
     CONF_TEMP_COEFF,
     CONF_TILT,
     CONF_UPDATE_INTERVAL,
@@ -129,6 +130,7 @@ ENERGY_SCHEMA = vol.Schema(
         vol.Required(CONF_BATTERY_CAPACITY): _number(0, 500, 0.1, "kWh"),
         vol.Required(CONF_BATTERY_POWER): _number(0, 100, 0.1, "kW"),
         vol.Required(CONF_SOC_FULL): _number(50, 100, 1, "%"),
+        vol.Required(CONF_SOC_MIN): _number(0, 50, 1, "%"),
         vol.Optional(CONF_LOAD_SENSOR): EntitySelector(
             EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.POWER)
         ),
@@ -143,6 +145,7 @@ def _clean_energy(user_input: Mapping[str, Any]) -> dict[str, Any]:
         CONF_BATTERY_CAPACITY: float(user_input[CONF_BATTERY_CAPACITY]),
         CONF_BATTERY_POWER: float(user_input[CONF_BATTERY_POWER]),
         CONF_SOC_FULL: int(user_input[CONF_SOC_FULL]),
+        CONF_SOC_MIN: int(user_input[CONF_SOC_MIN]),
         CONF_BASE_LOAD: int(user_input[CONF_BASE_LOAD]),
         CONF_WINDOW_HOURS: float(user_input[CONF_WINDOW_HOURS]),
     }

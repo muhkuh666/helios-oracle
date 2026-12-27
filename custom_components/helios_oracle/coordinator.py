@@ -34,6 +34,7 @@ from .const import (
     CONF_BATTERY_SOC,
     CONF_LOAD_SENSOR,
     CONF_SOC_FULL,
+    CONF_SOC_MIN,
     CONF_WINDOW_HOURS,
     CONF_FORECAST_DAYS,
     CONF_HALF_LIFE,
@@ -69,7 +70,16 @@ from .forecast import (
     sun_position,
 )
 from .learning import SLOT, PlaneLearner, PowerIntegrator, slot_floor
-from .planner import BatteryPlan, LoadProfile, Window, best_window, simulate_battery, surplus_between
+from .planner import (
+    BatteryPlan,
+    LoadProfile,
+    PlanSlot,
+    Window,
+    best_window,
+    plan_modes,
+    simulate_battery,
+    surplus_between,
+)
 
 type HeliosOracleConfigEntry = ConfigEntry[HeliosOracleCoordinator]
 
@@ -483,6 +493,25 @@ class HeliosOracleCoordinator(DataUpdateCoordinator[HeliosOracleData]):
         if self.data is None:
             return None
         return surplus_between(self.data.total, self.load_w, dt_util.utcnow(), self._day_bounds(0)[1])
+
+    def operating_plan(self) -> list[PlanSlot]:
+        """Expected operating mode for today and tomorrow (48 h energy clock)."""
+        if self.data is None:
+            return []
+        capacity = float(self.options[CONF_BATTERY_CAPACITY])
+        soc = self.soc_percent() if capacity > 0 else None
+        return plan_modes(
+            self.data.total,
+            self.load_w,
+            self._day_bounds(0)[0],
+            self._day_bounds(1)[1],
+            dt_util.utcnow(),
+            soc,
+            capacity * 1000.0,
+            float(self.options[CONF_BATTERY_POWER]) * 1000.0,
+            float(self.options[CONF_SOC_FULL]),
+            float(self.options[CONF_SOC_MIN]),
+        )
 
     def battery_plan(self) -> BatteryPlan | None:
         capacity = float(self.options[CONF_BATTERY_CAPACITY])

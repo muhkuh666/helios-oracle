@@ -72,7 +72,7 @@ Every 15 minutes the measured energy is compared with the raw forecast. **Direct
 ### 🔋 Battery & household (options → second page)
 | Option | |
 |---|---|
-| Battery SoC sensor, capacity, max. power, "full from" % | enables *Battery full at* and pauses learning while full |
+| Battery SoC sensor, capacity, max. power, "full from" %, minimum % | enables *Battery full at* and the 48 h plan, pauses learning while full |
 | Household load sensor (W/kW) | learns a typical day profile (15-min slots, 14-day half-life) |
 | Base load | used until the profile is learned / without load sensor |
 | Window length | for *Best time window* |
@@ -136,7 +136,7 @@ Alle 15 Minuten wird die gemessene Energie mit der Rohprognose verglichen. **Dir
 ### 🔋 Batterie & Haushalt (Optionen → zweite Seite)
 | Option | |
 |---|---|
-| Batterie-Ladestand, Kapazität, max. Leistung, „voll ab“ % | aktiviert *Batterie voll um* und pausiert das Lernen bei voller Batterie |
+| Batterie-Ladestand, Kapazität, max. Leistung, „voll ab“ %, Mindest-% | aktiviert *Batterie voll um* und den 48-h-Fahrplan, pausiert das Lernen bei voller Batterie |
 | Hausverbrauch (W/kW) | lernt ein typisches Tagesprofil (15-min-Raster, 14 Tage Halbwertszeit) |
 | Grundlast | gilt, bis das Profil gelernt ist / ohne Verbrauchssensor |
 | Fensterlänge | für *Bestes Zeitfenster* |
@@ -154,7 +154,7 @@ forecast:
     hi: 2310                         # optimistic (P90)
 ```
 
-The sensor *Surplus remaining today* also carries `load_profile`: 96 values (W), the typical household load per 15-minute slot – used by the [Helios Oracle Card](https://github.com/muhkuh666/helios-oracle-card).
+The sensor *Surplus remaining today* also carries `plan`: the expected operating mode for today and tomorrow (one entry per 15 min: `m` = `charge` · `export` · `discharge` · `import` · `idle`, plus `pv`, `load` and the simulated `soc`) – drawn by the energy clock of the card. And `load_profile`: 96 values (W), the typical household load per 15-minute slot – used by the [Helios Oracle Card](https://github.com/muhkuh666/helios-oracle-card).
 
 ## Roadmap
 - [x] Self-learning correction from actual production / Selbstlernende Korrektur aus Ist-Werten (0.2.0)

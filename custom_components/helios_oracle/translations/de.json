@@ -87,6 +87,7 @@
           "battery_capacity_kwh": "Nutzbare Batteriekapazität",
           "battery_max_power_kw": "Max. Lade-/Entladeleistung",
           "soc_full_percent": "Batterie gilt als voll ab",
+          "soc_min_percent": "Mindest-Ladestand",
           "load_sensor": "Hausverbrauch (Sensor)",
           "base_load_w": "Grundlast",
           "window_hours": "Länge des besten Zeitfensters"
@@ -96,6 +97,7 @@
           "battery_capacity_kwh": "0 = keine Batterie-Prognose",
           "battery_max_power_kw": "0 = unbegrenzt",
           "soc_full_percent": "Viele Batterien hören bei 95–100 % auf",
+          "soc_min_percent": "Hier hört die Batterie auf zu entladen (Reserve) – danach kommt der Strom aus dem Netz",
           "load_sensor": "Aktueller Verbrauch des Hauses in W oder kW – daraus wird ein typisches Tagesprofil gelernt",
           "base_load_w": "Gilt, bis das Verbrauchsprofil gelernt ist, oder ohne Verbrauchssensor",
           "window_hours": "z. B. 2 h für Spül- oder Waschmaschine"

@@ -401,6 +401,17 @@ def _surplus_attrs(coordinator: HeliosOracleCoordinator) -> dict[str, Any]:
         "load_profile_slots": coordinator.load_profile.learned_slots,
         # typical household load per local 15-min slot of the day (W), base load where not learned yet
         "load_profile": [round(coordinator.load_profile.value(slot, base)) for slot in range(96)],
+        # 48 h operating plan for the energy clock: one entry per forecast interval (today + tomorrow)
+        "plan": [
+            {
+                "t": slot.start.isoformat(),
+                "m": slot.mode,
+                "pv": round(slot.pv_w),
+                "load": round(slot.load_w),
+                "soc": None if slot.soc is None else round(slot.soc, 1),
+            }
+            for slot in coordinator.operating_plan()
+        ],
     }
 
 
@@ -497,7 +508,7 @@ class HeliosOracleSiteSensor(CoordinatorEntity[HeliosOracleCoordinator], SensorE
 
     entity_description: HeliosOracleSiteDescription
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"soc_forecast", "load_profile"})
+    _unrecorded_attributes = frozenset({"soc_forecast", "load_profile", "plan"})
 
     def __init__(
         self,

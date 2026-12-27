@@ -59,6 +59,7 @@ CONF_BATTERY_SOC: Final = "battery_soc_sensor"
 CONF_BATTERY_CAPACITY: Final = "battery_capacity_kwh"
 CONF_BATTERY_POWER: Final = "battery_max_power_kw"
 CONF_SOC_FULL: Final = "soc_full_percent"
+CONF_SOC_MIN: Final = "soc_min_percent"
 CONF_LOAD_SENSOR: Final = "load_sensor"
 CONF_BASE_LOAD: Final = "base_load_w"
 CONF_WINDOW_HOURS: Final = "window_hours"
@@ -89,6 +90,7 @@ DEFAULT_OPTIONS: Final = {
     CONF_BATTERY_CAPACITY: 0.0,
     CONF_BATTERY_POWER: 0.0,
     CONF_SOC_FULL: 98,
+    CONF_SOC_MIN: 10,
     CONF_BASE_LOAD: 300,
     CONF_WINDOW_HOURS: 2.0,
     CONF_BAND: True,

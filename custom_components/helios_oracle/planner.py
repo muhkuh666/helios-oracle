@@ -147,3 +147,82 @@ def simulate_battery(
             soc = max(soc - min(-net, limit) / BATTERY_EFFICIENCY * hours, 0.0)
         curve.append((seg_end, soc / capacity * 100.0))
     return BatteryPlan(None, curve)
+
+
+# ---------------------------------------------------------------- 48 h operating plan
+
+MODE_CHARGE = "charge"  # PV surplus charges the battery
+MODE_EXPORT = "export"  # PV surplus goes to the grid (battery full / no battery)
+MODE_DISCHARGE = "discharge"  # battery covers the house
+MODE_IMPORT = "import"  # grid covers the house (battery empty / no battery)
+MODE_IDLE = "idle"  # PV and load balance out
+IDLE_W = 50.0
+
+
+@dataclass(frozen=True, slots=True)
+class PlanSlot:
+    start: datetime
+    end: datetime
+    mode: str
+    pv_w: float
+    load_w: float
+    soc: float | None  # % at the end of the slot (None without battery or in the past)
+
+
+def plan_modes(
+    pv: ForecastResult,
+    load: LoadFn,
+    start: datetime,
+    end: datetime,
+    now: datetime,
+    soc_percent: float | None = None,
+    capacity_wh: float = 0.0,
+    max_power_w: float = 0.0,
+    full_percent: float = 100.0,
+    min_percent: float = 10.0,
+) -> list[PlanSlot]:
+    """Expected operating mode per forecast interval between ``start`` and ``end``.
+
+    With a battery (state of charge + capacity) the state of charge is simulated from ``now``:
+    surplus charges until "full", then goes to the grid; a deficit discharges down to the
+    minimum, then comes from the grid. Without a battery only export / import / idle remain.
+    Slots that ended before ``now`` get a mode from the forecast alone and no state of charge.
+    """
+    battery = soc_percent is not None and capacity_wh > 0
+    capacity = max(capacity_wh, 1.0)
+    target = capacity * min(max(full_percent, 1.0), 100.0) / 100.0
+    floor = capacity * min(max(min_percent, 0.0), 99.0) / 100.0
+    soc = capacity * min(max(soc_percent or 0.0, 0.0), 100.0) / 100.0
+    limit = max_power_w if max_power_w > 0 else float("inf")
+    out: list[PlanSlot] = []
+    for item in pv.intervals:
+        if item.end <= start or item.start >= end:
+            continue
+        pv_w = max(item.watts, 0.0)
+        load_w = max(load(item), 0.0)
+        net = pv_w - load_w
+        if not battery:
+            mode = MODE_IDLE if abs(net) < IDLE_W else MODE_EXPORT if net > 0 else MODE_IMPORT
+            out.append(PlanSlot(item.start, item.end, mode, pv_w, load_w, None))
+            continue
+        if item.end <= now:
+            mode = MODE_IDLE if abs(net) < IDLE_W else MODE_CHARGE if net > 0 else MODE_DISCHARGE
+            out.append(PlanSlot(item.start, item.end, mode, pv_w, load_w, None))
+            continue
+        hours = (item.end - max(item.start, now)).total_seconds() / 3600.0
+        if net >= IDLE_W:
+            if soc < target - 1e-6:
+                soc = min(target, soc + min(net, limit) * BATTERY_EFFICIENCY * hours)
+                mode = MODE_CHARGE
+            else:
+                mode = MODE_EXPORT
+        elif net <= -IDLE_W:
+            if soc > floor + 1e-6:
+                soc = max(floor, soc - min(-net, limit) / BATTERY_EFFICIENCY * hours)
+                mode = MODE_DISCHARGE
+            else:
+                mode = MODE_IMPORT
+        else:
+            mode = MODE_IDLE
+        out.append(PlanSlot(item.start, item.end, mode, pv_w, load_w, soc / capacity * 100.0))
+    return out

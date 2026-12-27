@@ -87,6 +87,7 @@
           "battery_capacity_kwh": "Usable battery capacity",
           "battery_max_power_kw": "Max. charge/discharge power",
           "soc_full_percent": "Battery counts as full from",
+          "soc_min_percent": "Minimum state of charge",
           "load_sensor": "Household load (sensor)",
           "base_load_w": "Base load",
           "window_hours": "Length of the best time window"
@@ -96,6 +97,7 @@
           "battery_capacity_kwh": "0 = no battery forecast",
           "battery_max_power_kw": "0 = unlimited",
           "soc_full_percent": "Many batteries stop at 95–100 %",
+          "soc_min_percent": "The battery stops discharging here (reserve) – after that the house draws from the grid",
           "load_sensor": "Current consumption of the house in W or kW – a typical day profile is learned from it",
           "base_load_w": "Used until the load profile has been learned, or without a load sensor",
           "window_hours": "e.g. 2 h for dishwasher or washing machine"
